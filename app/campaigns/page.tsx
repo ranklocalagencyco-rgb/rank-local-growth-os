@@ -3,13 +3,13 @@ import Link from "next/link";
 import { getCampaigns } from "@/data/crm";
 import { getCandidateCounts } from "@/data/discovery";
 import { campaignStatusLabel } from "@/domain/crm";
-import { getWorkspaceContext } from "@/domain/workspaces";
+import { requireOwner } from "@/auth/session";
 import { createCampaignAction } from "./actions";
 
 export default async function CampaignsPage() {
-  const workspaceId = getWorkspaceContext().workspaceId;
-  const campaigns = await getCampaigns(workspaceId);
-  const candidateCounts = await getCandidateCounts(workspaceId, campaigns.map((campaign) => campaign.id));
+  await requireOwner("/campaigns");
+  const campaigns = await getCampaigns();
+  const candidateCounts = await getCandidateCounts(campaigns.map((campaign) => campaign.id));
 
   return <main className="page-shell">
     <div className="page-heading"><div><div className="eyebrow">CRM / Campaigns</div><h1>Campaigns</h1><p>Organise prospecting work by service, territory, and qualification policy.</p></div></div>

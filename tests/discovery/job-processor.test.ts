@@ -14,9 +14,20 @@ function job(overrides: Partial<JobRow>): JobRow {
 /** Minimal stand-in for the Supabase client: claim via rpc, record updates by job id. */
 function fakeClient(queue: JobRow[]) {
   const updates: { id: string; patch: Record<string, unknown> }[] = [];
+  const scopes = new Map(queue.map((row) => [row.id, row.workspace_id]));
   const client = {
     rpc: async () => ({ data: queue.splice(0, queue.length), error: null }),
-    from: () => ({ update: (patch: Record<string, unknown>) => ({ eq: async (_column: string, id: string) => { updates.push({ id, patch }); return { error: null }; } }) }),
+    from: () => ({
+      update: (patch: Record<string, unknown>) => ({
+        eq: (column: string, scope: string) => ({
+          eq: async (idColumn: string, id: string) => {
+            expect([column, scope, idColumn]).toEqual(["workspace_id", scopes.get(id), "id"]);
+            updates.push({ id, patch });
+            return { error: null };
+          },
+        }),
+      }),
+    }),
   } as unknown as DbClient;
   return { client, updates };
 }
@@ -24,6 +35,18 @@ function fakeClient(queue: JobRow[]) {
 const silentLogger = { child: () => ({ debug() {}, info() {}, warn() {}, error() {} }), log() {} } as unknown as NonNullable<Parameters<typeof processJobs>[0]["logger"]>;
 
 describe("job processor", () => {
+  it("binds a separate registry to each claimed workspace in a mixed batch", async () => {
+    const { client } = fakeClient([job({ id: "one" }), job({ id: "two", workspace_id: "workspace-b" })]);
+    const scopes: string[] = [];
+    const registry = (scope: string) => new JobRegistry().register("test.job", z.object({ value: z.number() }), async (_data, context) => {
+      expect(scope).toBe(context.job.workspace_id);
+      scopes.push(scope);
+    });
+    const result = await processJobs({ client, registry, workerId: "test", logger: silentLogger });
+    expect(result.completed).toBe(2);
+    expect(scopes).toEqual([workspaceId, "workspace-b"]);
+  });
+
   it("gives a job type its declared budget, and hands it back untouched when the batch has less than that left", async () => {
     const deadlines: number[] = [];
     const slow = () => new JobRegistry().register("test.job", z.object({ value: z.number() }), async (_payload, context) => { deadlines.push(context.deadline - Date.now()); return { status: "completed" }; }, { budgetMs: 42_000 });

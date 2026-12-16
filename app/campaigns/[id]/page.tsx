@@ -1,13 +1,12 @@
 import Link from "next/link";
 
-import { getRuntimeConfig } from "@/config/env";
 import type { WebsiteState } from "@/db/types";
 import { getCampaignDetail } from "@/data/discovery";
 import { discoveryProviderAttribution, getDiscoveryProviderReadiness } from "@/discovery/providers/registry";
 import { campaignStatusLabel, formatDate } from "@/domain/crm";
 import { candidateHintLabel, countByResolution, discoveryModeLabel, discoveryProviderLabel, formatProviderCost, rankObservationLabel, resolutionStatusLabel, resolutionTone, summariseDiscoveryStatus, websiteStateLabel, websiteStateTone } from "@/domain/discovery";
-import { getWorkspaceContext } from "@/domain/workspaces";
-import { processJobsNowAction, runDiscoveryAction } from "./actions";
+import { requireOwner } from "@/auth/session";
+import { runDiscoveryAction } from "./actions";
 
 type CampaignDetailPageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; error?: string }> };
 
@@ -18,14 +17,9 @@ function formatDateTime(value: string | null): string {
 
 export default async function CampaignDetailPage({ params, searchParams }: CampaignDetailPageProps) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const config = getRuntimeConfig();
-  const workspaceId = getWorkspaceContext().workspaceId;
-  const detail = await getCampaignDetail(workspaceId, id);
+  await requireOwner("/campaigns/" + id);
+  const detail = await getCampaignDetail(id);
   const readiness = getDiscoveryProviderReadiness();
-
-  if (!detail.databaseConfigured) {
-    return <main className="page-shell"><Link className="back-link" href="/campaigns">← Back to campaigns</Link><div className="empty-state warning"><h2>Database not configured</h2><p>Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to load campaigns and run discovery.</p></div></main>;
-  }
 
   if (!detail.campaign) {
     return <main className="page-shell"><Link className="back-link" href="/campaigns">← Back to campaigns</Link><div className="empty-state"><h2>Campaign not found</h2><p>This campaign does not exist in the current workspace.</p></div></main>;
@@ -69,7 +63,6 @@ export default async function CampaignDetailPage({ params, searchParams }: Campa
         <div><h2>Run discovery</h2><p>Searches every category × location pair through the {providerLabel} adapter in a durable background job, then verifies websites with our own crawler and resolves prospects.</p></div>
         <div className="actions">
           <form action={runDiscoveryAction}><input type="hidden" name="campaignId" value={campaign.id} /><button type="submit" className="button primary" disabled={!canRun}>{runInFlight ? "Run in progress" : "Run discovery"}</button></form>
-          {config.appEnv === "local" ? <form action={processJobsNowAction}><input type="hidden" name="campaignId" value={campaign.id} /><button type="submit" className="button">Process queued jobs (local)</button></form> : null}
         </div>
       </div>
       {pendingWork > 0 ? <div className="panel-body muted">Resolution jobs: {detail.resolveJobs.queued} queued · {detail.resolveJobs.running} running · {detail.resolveJobs.failed} retrying · {detail.resolveJobs.deadLetter} dead-lettered. Refresh this page to see progress.</div> : null}

@@ -1,13 +1,4 @@
-import { getRuntimeConfig } from "@/config/env";
-
+/** Public liveness only. No configuration, provider state or user context. */
 export function getHealthStatus() {
-  const config = getRuntimeConfig();
-
-  return {
-    status: "ok" as const,
-    appEnv: config.appEnv,
-    sendMode: config.sendMode,
-    databaseConfigured: Boolean(config.supabaseUrl && config.supabaseServiceRoleKey),
-    timestamp: new Date().toISOString(),
-  };
+  return { status: "ok" as const };
 }

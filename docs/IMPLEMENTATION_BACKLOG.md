@@ -20,6 +20,9 @@ Ticket IDs are stable planning identifiers.
 - provider sandbox settings.
 
 ## RL-003 Auth + workspace
+
+Sprint 1 implementation pending independent acceptance. Requires server-verified Auth, active owner membership and isolated access tests with migration 010. No live rollout is included.
+
 - login;
 - one workspace;
 - owner role;
@@ -301,8 +304,8 @@ At this point V1 has a complete lead-to-meeting loop.
 
 # EPIC 10 — Public Audit Pages (V1.1)
 
-## RL-196 Report authentication and sharing hardening (prerequisite for any external sharing, not started)
-- the audit report route is internal and the application has no hard production login gate (middleware refreshes the session without blocking; the workspace comes from the local session stub). Before a report URL may be given to anyone outside Rank Local: enforce authenticated access and workspace membership on `/audits/**` and the rest of the app, then build sharing only through RL-190–195 (opaque token, expiry/revoke, public renderer with privacy defaults). `noindex` is not access control. Until then reports leave the company as PDFs only.
+## RL-196 Report authentication and sharing hardening
+- Internal access controls are implemented for independent review alongside RL-003. The report and its loader require a verified owner and matching workspace, prospect and audit run. Public sharing remains blocked pending separate approval and RL-190–195. Keep URLs internal and obtain explicit approval before any external delivery.
 ## RL-190 Opaque share token
 ## RL-191 Expiry/revoke
 ## RL-192 Public audit renderer

@@ -8,7 +8,14 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. The app boots without Supabase credentials or an AI provider. `SEND_MODE` defaults to `disabled`; use `sandbox` only with a sandbox provider adapter and reserve `live` for an explicitly configured production environment.
+Open http://localhost:3000. The app can build without credentials. Business pages and actions require a verified owner, including in local development. Keep `SEND_MODE=disabled` and workers, schedules and external providers off during access checks.
+
+### Owner sign-in
+
+1. In an isolated Supabase environment, apply migrations 001–010. Provision a confirmed email/password Auth user and an active `owner` membership in `workspace_users` for the configured workspace. Its `user_id` must equal the Auth UUID. The seed alone cannot grant a session. There is no application signup, membership editor or workspace selector.
+2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for that environment. Set `WORKSPACE_ID` and `SUPABASE_SERVICE_ROLE_KEY` only on the server. Never put keys, tokens or real credentials in fixtures or source control.
+3. Sign in at `/login`. After verification, approved internal page paths can be restored. Query strings and submitted form bodies are discarded. Sign out in the header or report toolbar. If Auth cannot confirm revocation the browser session is cleared and the user is warned to check the account with an administrator.
+4. Use HTTPS outside local development. Session cookies are HttpOnly, SameSite Lax and Secure in production or any non-local environment. Missing configuration, Auth or membership fails closed. See [the access contract](docs/DATA_MODEL_AND_API.md#2-workspaceauth).
 
 ## Checks
 
@@ -19,7 +26,9 @@ npm run lint
 npm run build
 ```
 
-Migrations live in `supabase/migrations/` (`001` through `009`) and are deployed with the Supabase CLI: validate locally (`bash ai/scripts/quality-gate.sh --with-migrations`), run `npx supabase db push --dry-run` and confirm it proposes only the new migration, then `npx supabase db push`. Do not paste migrations into the SQL editor or edit `supabase_migrations.schema_migrations` by hand: the remote history is aligned with this directory and must stay that way. `supabase/seed.sql` is applied once per environment. Migrations are forward-only; rollback should be performed through a reviewed, environment-specific reverse migration.
+Migrations in `supabase/migrations/` are forward-only. Run `bash ai/scripts/quality-gate.sh --with-migrations` to replay 001–010 on disposable Docker Postgres, apply the seed and reapply 010. Run `supabase/tests/010_workspace_access.sql` via `psql -v ON_ERROR_STOP=1` on a disposable database as its administrator for rollback-only privilege and integrity assertions. The Postgres stubs have no GoTrue sessions. Separately test sign-in, refresh, logout, revocation and two isolated workspaces with disposable Supabase Auth and PostgREST. Use synthetic data and mocked jobs only.
+
+Before any approved rollout, review the [migration prechecks](docs/DATA_MODEL_AND_API.md#access-migration-prechecks). Remote database work requires explicit approval. Only then use the Supabase CLI dry run (`npx supabase db push --dry-run`) to verify the intended migration list before any separately approved application (`npx supabase db push`). Never edit migration history or paste migrations into the SQL editor. A reversal requires a reviewed, environment-specific forward migration.
 
 ## Website audits (prospect → bounded crawl → evidence → findings)
 
@@ -51,7 +60,7 @@ After a website audit completes, two more background jobs run; neither can fail 
 - Good / Needs improvement / Poor ratings appear only for metrics that have a threshold in the scoring engine (LCP, CLS, TBT, INP). The Lighthouse score and other metrics are shown as measured.
 - Print with the browser's **Print / Save as PDF** (A4 print stylesheet; no server-side PDF). When exporting a client PDF from Chrome, open **More settings** and untick **Headers and footers**, otherwise the browser prints the date, page title, page number and the internal URL on every page. This is a browser setting, not something the page's CSS controls.
 - Contact details are reported as detected / not detected / not evaluated with counts; raw phone numbers, email addresses, street addresses and postcodes are never shown.
-- Internal only. The app has no hard login gate yet, the route has no public or share-link access, and `noindex` is not access control. Do not send the URL outside Rank Local; share a PDF instead (hardening: RL-196, then Epic 10).
+- Only a verified active workspace owner may open or print a report. URLs stay internal. No share links or public renderer are enabled. External communication, including sending a PDF, requires separate approval.
 
 ## AI engineering library
 
@@ -68,10 +77,7 @@ Discovery runs as durable background jobs stored in Postgres (`jobs` table). Not
 
 1. Add `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` and `JOB_RUNNER_SECRET` to `.env.local` (all server-side only; see `.env.example`). `GOOGLE_PLACES_API_KEY` is only needed when `DISCOVERY_PROVIDER=google_places`. `DATAFORSEO_MODE` defaults to `standard` (cheapest, queued); set `live` for an on-demand run that answers in seconds.
 2. Create a campaign with at least one category and one location, open it from the campaigns list, and press **Run discovery**. This creates a `campaign_runs` row and enqueues a `discovery.run` job.
-3. Process jobs with one of:
-   - `npm run worker` in a second terminal (polls `POST /api/jobs/run` with the bearer secret), or
-   - the **Process queued jobs (local)** button on the campaign page (`APP_ENV=local` only), or
-   - any scheduler calling `POST /api/jobs/run` with `Authorization: Bearer $JOB_RUNNER_SECRET`.
+3. Processing is a separately authorised machine operation. The worker uses `POST /api/jobs/run`. Both `GET` and `POST` require a bearer credential matching `JOB_RUNNER_SECRET`. The manual batch button and action are unavailable in all environments because one worker batch may span workspaces. An owner session cannot run the queue.
 4. Each search page stores deduplicated `discovery_candidates` and enqueues one `candidate.resolve` job per candidate. Resolution verifies the official website (provider hint + HTTP probe), matches existing prospects by source reference, verified domain, then phone, and otherwise creates a prospect with per-field provenance in `prospect_field_evidence` and a `prospect_website_verifications` record.
 
 ### Discovery providers

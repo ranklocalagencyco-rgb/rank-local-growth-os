@@ -1,5 +1,6 @@
 import { WEBSITE_AUDIT_JOB } from "@/audit/jobs";
-import { getSupabaseAdminClient } from "@/db/client";
+import { requireOwner } from "@/auth/session";
+import { isRecordId } from "@/domain/workspaces";
 import type { JobRow, WebsiteAuditFinding, WebsiteAuditPage, WebsiteAuditRun, WebsiteAuditScore, WebsitePerformanceObservation } from "@/db/types";
 
 export type ProspectAuditDetail = {
@@ -24,29 +25,32 @@ function isMissingTable(error: { code?: string } | null): boolean {
 }
 
 /** Latest audit runs for a prospect, with the pages and findings of the most recent run. */
-export async function getProspectAuditDetail(workspaceId: string, prospectId: string): Promise<ProspectAuditDetail> {
-  const client = getSupabaseAdminClient();
-  if (!client) return EMPTY;
+export async function getProspectAuditDetail(prospectId: string): Promise<ProspectAuditDetail> {
+  const { workspaceId, client } = await requireOwner();
+  if (!isRecordId(prospectId)) return EMPTY;
+  const parent = await client.from("prospects").select("id").eq("workspace_id", workspaceId).eq("id", prospectId).maybeSingle();
+  if (parent.error) throw new Error("Unable to load prospect");
+  if (!parent.data) return EMPTY;
 
   const runs = await client.from("website_audit_runs").select("*").eq("workspace_id", workspaceId).eq("prospect_id", prospectId).order("created_at", { ascending: false }).limit(5);
-  if (runs.error) throw new Error(`Unable to load audit runs: ${runs.error.message}`);
+  if (runs.error) throw new Error("Unable to load audit runs");
   const latestRun = runs.data?.[0] ?? null;
   if (!latestRun) return { ...EMPTY, runs: [] };
 
   const [pages, findings, job, performance, score] = await Promise.all([
-    client.from("website_audit_pages").select("*").eq("audit_run_id", latestRun.id).order("fetched_at", { ascending: true }),
-    client.from("website_audit_findings").select("*").eq("audit_run_id", latestRun.id).order("severity", { ascending: true }),
-    latestRun.job_id ? client.from("jobs").select("*").eq("workspace_id", workspaceId).eq("type", WEBSITE_AUDIT_JOB).eq("id", latestRun.job_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
-    client.from("website_performance_observations").select("*").eq("audit_run_id", latestRun.id).order("strategy", { ascending: false }),
-    client.from("website_audit_scores").select("*").eq("audit_run_id", latestRun.id).order("calculated_at", { ascending: false }).limit(1).maybeSingle(),
+    client.from("website_audit_pages").select("*").eq("workspace_id", workspaceId).eq("prospect_id", prospectId).eq("audit_run_id", latestRun.id).order("fetched_at", { ascending: true }),
+    client.from("website_audit_findings").select("*").eq("workspace_id", workspaceId).eq("prospect_id", prospectId).eq("audit_run_id", latestRun.id).order("severity", { ascending: true }),
+    latestRun.job_id ? client.from("jobs").select("*").eq("workspace_id", workspaceId).eq("type", WEBSITE_AUDIT_JOB).eq("payload->>auditRunId", latestRun.id).eq("id", latestRun.job_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    client.from("website_performance_observations").select("*").eq("workspace_id", workspaceId).eq("prospect_id", prospectId).eq("audit_run_id", latestRun.id).order("strategy", { ascending: false }),
+    client.from("website_audit_scores").select("*").eq("workspace_id", workspaceId).eq("prospect_id", prospectId).eq("audit_run_id", latestRun.id).order("calculated_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
-  if (pages.error) throw new Error(`Unable to load audit pages: ${pages.error.message}`);
-  if (findings.error) throw new Error(`Unable to load audit findings: ${findings.error.message}`);
-  if (job.error) throw new Error(`Unable to load audit job: ${job.error.message}`);
+  if (pages.error) throw new Error("Unable to load audit pages");
+  if (findings.error) throw new Error("Unable to load audit findings");
+  if (job.error) throw new Error("Unable to load audit job");
 
   const scoringAvailable = !isMissingTable(performance.error) && !isMissingTable(score.error);
-  if (scoringAvailable && performance.error) throw new Error(`Unable to load performance observations: ${performance.error.message}`);
-  if (scoringAvailable && score.error) throw new Error(`Unable to load audit score: ${score.error.message}`);
+  if (scoringAvailable && performance.error) throw new Error("Unable to load performance observations");
+  if (scoringAvailable && score.error) throw new Error("Unable to load audit score");
 
   return { runs: runs.data ?? [], latestRun, latestJob: job.data ?? null, pages: pages.data ?? [], findings: findings.data ?? [], performance: scoringAvailable ? performance.data ?? [] : [], score: scoringAvailable ? score.data ?? null : null, scoringAvailable };
 }

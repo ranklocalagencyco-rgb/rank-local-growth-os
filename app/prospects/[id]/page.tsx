@@ -7,19 +7,20 @@ import { getProspectDetail } from "@/data/crm";
 import { auditBlockedDetail, auditStatusLabel, categoryScoreRows, fieldDataLabel, findingLabel, findingSummary, formatDurationMs, overallScoreLabel, pageRoleLabel, performanceObservationLabel, scoreStatusLabel, severityTone } from "@/domain/audit";
 import { formatDate, formatLocation, prospectStatusLabel } from "@/domain/crm";
 import { websiteStateLabel, websiteStateTone } from "@/domain/discovery";
-import { getWorkspaceContext } from "@/domain/workspaces";
+import { requireOwner } from "@/auth/session";
 import { runPerformanceAndScoreAction, runWebsiteAuditAction } from "./actions";
 
 type ProspectDetailPageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; error?: string }> };
 
 export default async function ProspectDetailPage({ params, searchParams }: ProspectDetailPageProps) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const workspaceId = getWorkspaceContext().workspaceId;
-  const [detail, audit] = await Promise.all([getProspectDetail(workspaceId, id), getProspectAuditDetail(workspaceId, id)]);
+  await requireOwner("/prospects/" + id);
+  const detail = await getProspectDetail(id);
 
   if (!detail.prospect) return <main className="page-shell"><Link className="back-link" href="/prospects">← Back to prospects</Link><div className="empty-state"><h2>Prospect not found</h2><p>This record does not exist in the current workspace.</p></div></main>;
 
   const prospect = detail.prospect;
+  const audit = await getProspectAuditDetail(prospect.id);
   const auditStatus = auditStatusLabel(audit.latestRun, audit.latestJob);
   const auditBlocked = auditBlockedDetail(audit.latestRun);
   const auditInFlight = audit.latestRun?.status === "queued" || audit.latestRun?.status === "running";

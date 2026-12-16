@@ -3,11 +3,12 @@ import Link from "next/link";
 import { getProspects } from "@/data/crm";
 import { formatLocation, prospectStatusLabel } from "@/domain/crm";
 import { websiteStateLabel, websiteStateTone } from "@/domain/discovery";
-import { getWorkspaceContext } from "@/domain/workspaces";
+import { requireOwner } from "@/auth/session";
 import { createProspectAction } from "./actions";
 
 export default async function ProspectsPage() {
-  const prospects = await getProspects(getWorkspaceContext().workspaceId);
+  await requireOwner("/prospects");
+  const prospects = await getProspects();
 
   return <main className="page-shell">
     <div className="page-heading"><div><div className="eyebrow">CRM / Prospects</div><h1>Prospects</h1><p>Canonical business records, source provenance, pipeline state, and compliance visibility.</p></div></div>

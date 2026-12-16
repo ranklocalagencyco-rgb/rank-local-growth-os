@@ -8,6 +8,11 @@ import { createTraceId } from "@/logging/logger";
 
 export type DbClient = SupabaseClient<Database>;
 
+/** Handler inputs must stay within the workspace of the database-claimed job. */
+export function requireJobWorkspace(scope: string, workspaceId: string) {
+  if (!scope || scope !== workspaceId) throw new Error("Job workspace mismatch");
+}
+
 export type EnqueueJobInput = {
   workspaceId: string;
   type: string;
@@ -52,11 +57,12 @@ export async function claimJobs(client: DbClient, workerId: string, limit: numbe
   return data ?? [];
 }
 
-export async function completeJob(client: DbClient, jobId: string): Promise<void> {
+export async function completeJob(client: DbClient, job: Pick<JobRow, "id" | "workspace_id">): Promise<void> {
   const { error } = await client
     .from("jobs")
     .update({ status: "completed", finished_at: new Date().toISOString(), locked_at: null, locked_by: null, last_error: null })
-    .eq("id", jobId);
+    .eq("workspace_id", job.workspace_id)
+    .eq("id", job.id);
   if (error) throw new Error(`Unable to complete job: ${error.message}`);
 }
 
@@ -64,7 +70,7 @@ export function retryDelaySeconds(attempt: number): number {
   return Math.min(30 * 2 ** Math.max(attempt - 1, 0), 15 * 60);
 }
 
-export async function failJob(client: DbClient, job: Pick<JobRow, "id" | "attempts" | "max_attempts">, error: unknown, options: { retryable: boolean }): Promise<"failed" | "dead_letter"> {
+export async function failJob(client: DbClient, job: Pick<JobRow, "id" | "workspace_id" | "attempts" | "max_attempts">, error: unknown, options: { retryable: boolean }): Promise<"failed" | "dead_letter"> {
   const message = error instanceof Error ? error.message.slice(0, 500) : "Job failed";
   const deadLetter = !options.retryable || job.attempts >= job.max_attempts;
   const status = deadLetter ? "dead_letter" : "failed";
@@ -80,16 +86,18 @@ export async function failJob(client: DbClient, job: Pick<JobRow, "id" | "attemp
       run_after: deadLetter ? undefined : runAfter,
       finished_at: deadLetter ? new Date().toISOString() : null,
     })
+    .eq("workspace_id", job.workspace_id)
     .eq("id", job.id);
   if (update.error) throw new Error(`Unable to record job failure: ${update.error.message}`);
   return status;
 }
 
 /** Re-queues a job that made durable progress and wants another slice of work. Resets the retry budget. */
-export async function requeueJob(client: DbClient, jobId: string, delaySeconds: number): Promise<void> {
+export async function requeueJob(client: DbClient, job: Pick<JobRow, "id" | "workspace_id">, delaySeconds: number): Promise<void> {
   const { error } = await client
     .from("jobs")
     .update({ status: "queued", attempts: 0, locked_at: null, locked_by: null, run_after: new Date(Date.now() + delaySeconds * 1000).toISOString() })
-    .eq("id", jobId);
+    .eq("workspace_id", job.workspace_id)
+    .eq("id", job.id);
   if (error) throw new Error(`Unable to requeue job: ${error.message}`);
 }

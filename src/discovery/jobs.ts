@@ -58,7 +58,7 @@ export async function runDiscovery(payload: DiscoveryRunPayload, context: Pick<J
   const workspaceId = context.job.workspace_id;
 
   const run = await store.getCampaignRun(workspaceId, payload.campaignRunId);
-  if (!run) throw new NonRetryableJobError("Campaign run not found");
+  if (!run || run.campaign_id !== payload.campaignId) throw new NonRetryableJobError("Campaign run not found");
   if (run.status === "completed" || run.status === "failed") return { status: "completed" };
 
   const campaign = await store.getCampaign(workspaceId, payload.campaignId);
@@ -238,7 +238,7 @@ export async function resolveCandidate(payload: CandidateResolvePayload, context
   const workspaceId = context.job.workspace_id;
 
   const candidate = await store.getCandidate(workspaceId, payload.candidateId);
-  if (!candidate) throw new NonRetryableJobError("Candidate not found");
+  if (!candidate || candidate.campaign_id !== payload.campaignId) throw new NonRetryableJobError("Candidate not found");
   if (candidate.resolution_status !== "pending") return { status: "completed" };
 
   await store.updateCandidate(candidate.id, { status: "resolving" });

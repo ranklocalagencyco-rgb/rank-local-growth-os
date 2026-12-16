@@ -14,17 +14,17 @@ import { registerPerformanceJobs } from "@/performance/jobs";
 import { getPerformanceProvider } from "@/performance/providers/registry";
 
 /** Wires every background job type the application knows about. */
-export function createAppJobRegistry(client: DbClient): JobRegistry {
+export function createAppJobRegistry(client: DbClient, workspaceId: string): JobRegistry {
   const config = getRuntimeConfig();
   const registry = new JobRegistry();
-  registerDiscoveryJobs(registry, { store: createSupabaseDiscoveryStore(client), getProvider: getDiscoveryProvider, config });
+  registerDiscoveryJobs(registry, { store: createSupabaseDiscoveryStore(client, workspaceId), getProvider: getDiscoveryProvider, config });
   registerAuditJobs(registry, {
-    store: createSupabaseAuditStore(client),
+    store: createSupabaseAuditStore(client, workspaceId),
     createFetcher: () => new SafeFetcher({ timeoutMs: config.auditRequestTimeoutMs, maxRedirects: config.auditMaxRedirects, maxBytes: config.auditMaxResponseBytes }),
     config,
   });
-  registerPerformanceJobs(registry, { store: createSupabasePerformanceStore(client), getProvider: getPerformanceProvider, config });
-  registerScoreJobs(registry, { store: createSupabaseScoreStore(client) });
+  registerPerformanceJobs(registry, { store: createSupabasePerformanceStore(client, workspaceId), getProvider: getPerformanceProvider, config });
+  registerScoreJobs(registry, { store: createSupabaseScoreStore(client, workspaceId) });
   return registry;
 }
 
@@ -38,6 +38,6 @@ export async function runJobBatch(options: { workerId: string; limit?: number; t
   const purge = await client.rpc("purge_expired_discovery_content", {});
   const purgedCandidates = purge.error ? 0 : purge.data ?? 0;
 
-  const summary = await processJobs({ client, registry: createAppJobRegistry(client), workerId: options.workerId, limit: options.limit, timeBudgetMs: options.timeBudgetMs });
+  const summary = await processJobs({ client, registry: (workspaceId) => createAppJobRegistry(client, workspaceId), workerId: options.workerId, limit: options.limit, timeBudgetMs: options.timeBudgetMs });
   return { ...summary, purgedCandidates };
 }

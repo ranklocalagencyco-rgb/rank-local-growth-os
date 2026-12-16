@@ -53,7 +53,7 @@ export class JobRegistry {
 
 export type ProcessJobsOptions = {
   client: DbClient;
-  registry: JobRegistry;
+  registry: JobRegistry | ((workspaceId: string) => JobRegistry);
   workerId: string;
   limit?: number;
   timeBudgetMs?: number;
@@ -96,11 +96,11 @@ export async function processJobs(options: ProcessJobsOptions): Promise<ProcessJ
 
     if (remaining < 2_000) {
       // Out of time: hand the job back untouched so another worker can pick it up.
-      await requeueJob(client, job.id, 1);
+      await requeueJob(client, job, 1);
       continue;
     }
 
-    const registration = registry.get(job.type);
+    const registration = (typeof registry === "function" ? registry(job.workspace_id) : registry).get(job.type);
     if (!registration) {
       const status = await failJob(client, job, new NonRetryableJobError(`No handler registered for job type ${job.type}`), { retryable: false });
       summary.deadLettered += status === "dead_letter" ? 1 : 0;
@@ -118,7 +118,7 @@ export async function processJobs(options: ProcessJobsOptions): Promise<ProcessJ
 
     if (registration.budgetMs !== undefined && remaining < registration.budgetMs) {
       // A declared budget is a minimum: without it the handler's one slow call could not finish. Hand back for a fresh batch.
-      await requeueJob(client, job.id, 1);
+      await requeueJob(client, job, 1);
       continue;
     }
 
@@ -128,11 +128,11 @@ export async function processJobs(options: ProcessJobsOptions): Promise<ProcessJ
       jobLogger.info("job.start");
       const outcome = (await registration.handler(parsed.data, context)) ?? { status: "completed" };
       if (outcome.status === "continue") {
-        await requeueJob(client, job.id, outcome.delaySeconds ?? 1);
+        await requeueJob(client, job, outcome.delaySeconds ?? 1);
         summary.continued += 1;
         jobLogger.info("job.continue");
       } else {
-        await completeJob(client, job.id);
+        await completeJob(client, job);
         summary.completed += 1;
         jobLogger.info("job.completed");
       }

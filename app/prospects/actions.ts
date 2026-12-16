@@ -1,8 +1,9 @@
 "use server";
 
+import { requireOwner } from "@/auth/session";
 import { createProspect } from "@/data/crm-writes";
-import { getWorkspaceContext } from "@/domain/workspaces";
 
 export async function createProspectAction(formData: FormData): Promise<void> {
-  await createProspect(getWorkspaceContext().workspaceId, formData);
+  await requireOwner("/prospects");
+  await createProspect(formData);
 }

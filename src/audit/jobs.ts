@@ -58,7 +58,7 @@ export async function runWebsiteAudit(payload: WebsiteAuditPayload, context: Pic
   const workspaceId = context.job.workspace_id;
 
   const run = await store.getRun(workspaceId, payload.auditRunId);
-  if (!run) throw new NonRetryableJobError("Audit run not found");
+  if (!run || run.prospect_id !== payload.prospectId) throw new NonRetryableJobError("Audit run not found");
   // Performance evidence and the score are separate jobs, enqueued once the crawl has completed. Re-asserted here (idempotent
   // by key) so a crash between the status flip and the enqueue can never leave a completed audit without its follow-up.
   const enqueueFollowUp = () => enqueueAuditFollowUp(store, { workspaceId, auditRunId: run.id, prospectId: run.prospect_id, traceId: context.job.trace_id, performanceEnabled: deps.config.performanceProvider !== "none", scoringVersion: AUDIT_SCORE_VERSION });

@@ -7,15 +7,15 @@ Everything on the page comes from stored rows through static lookups. There is n
 ## 1. Access and privacy
 
 - **Internal route.** The report is part of the internal application. It is not a public page, and nothing in it is described or offered as a shareable link: there is no "share" or "copy link" control, no token, no signed URL and no public variant.
-- **The application has no hard production login gate today.** `middleware.ts` refreshes the Supabase session but does not block a request, and the workspace comes from the local session stub (`src/auth/session.ts`). The report inherits exactly that posture and adds nothing to it. Until the hardening ticket below is done, the URL must not be sent to anyone outside Rank Local; to give a prospect a copy, print it to PDF.
-- **Workspace scoping.** `getAuditReportData(workspaceId, auditRunId)` filters every query by the current workspace. A run id from another workspace is indistinguishable from a missing one ("Audit not found").
+- **Owner access.** The report route and its data loader independently require a confirmed Supabase identity with a live session and active owner membership. Missing or revoked access returns the user to sign-in. Responses are private and uncached. The screen toolbar includes sign-out. Printing hides navigation and all account controls.
+- **Workspace scoping.** `getAuditReportData(auditRunId)` derives the workspace from verified server access. It checks both run and prospect before reading evidence for that workspace, prospect and run. Foreign and missing records both show “Audit not found”.
 - **`noindex`.** The page sets `robots: noindex, nofollow`. This only asks search engines not to list the page. **It is not an access-control mechanism** and protects nothing.
 - **Contact details are never printed.** The report states phone, email, address and postcode evidence as detected / not detected / not evaluated, with counts ("3 phone numbers detected, on 15 of 15 pages"). It never shows a raw phone number, email address, street address or postcode, even though they were read from the business's own public website. Besides the Local SEO wording, the model drops any evidence value that looks like an email address, a phone-length run of digits or a UK postcode, whichever key carries it. Locality names (towns served) are shown.
-- Before any external sharing is enabled: RL-196 (report authentication and sharing hardening), then Epic 10 (RL-190–195: opaque share token, expiry/revoke, public renderer, privacy defaults).
+- Keep URLs internal. External sharing is outside this scope and requires separate approval and Epic 10 controls. Any external delivery of a printed PDF also needs approval.
 
 ## 2. Data sources
 
-One loader (`src/data/audit-report.ts`), two round trips: the run, then five reads in parallel. Components never query.
+One loader (`src/data/audit-report.ts`) reads the authorised run, then its prospect, then four evidence queries in parallel. Components receive the model.
 
 | Report content | Source |
 |---|---|

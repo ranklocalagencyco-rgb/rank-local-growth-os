@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { getAuditReportData } from "@/data/audit-report";
-import { getWorkspaceContext } from "@/domain/workspaces";
+import { requireOwner } from "@/auth/session";
 import { buildAuditReport, isReportAvailable } from "@/report/model";
 import { AuditReport } from "@/ui/audit-report/audit-report";
 import { PrintButton } from "@/ui/audit-report/print-button";
+import { SignOutForm } from "@/ui/navigation";
 
 import "./report.css";
 
@@ -21,10 +22,9 @@ function Unavailable({ title, detail, backHref }: { title: string; detail: strin
 
 export default async function AuditReportPage({ params }: AuditReportPageProps) {
   const { auditRunId } = await params;
-  const workspaceId = getWorkspaceContext().workspaceId;
-  const loaded = await getAuditReportData(workspaceId, auditRunId);
+  await requireOwner("/audits/" + auditRunId + "/report");
+  const loaded = await getAuditReportData(auditRunId);
 
-  if (loaded.status === "not_configured") return <Unavailable title="Database not configured" detail="Supabase is not configured, so no audit can be loaded." backHref="/prospects" />;
   if (loaded.status === "not_found") return <Unavailable title="Audit not found" detail="This audit does not exist in the current workspace." backHref="/prospects" />;
   const prospectHref = `/prospects/${loaded.data.run.prospect_id}`;
   if (!isReportAvailable(loaded.data.run)) return <Unavailable title="Report not available yet" detail={`This audit is ${loaded.data.run.status}. A report can be shown once the audit has completed or was blocked.`} backHref={prospectHref} />;
@@ -32,7 +32,7 @@ export default async function AuditReportPage({ params }: AuditReportPageProps) 
   const model = buildAuditReport(loaded.data);
   return (
     <main>
-      <AuditReport model={model} toolbar={<><Link className="ar-back" href={prospectHref}>← Back to prospect</Link><span className="ar-toolbar-note">Internal view only</span><PrintButton /></>} />
+      <AuditReport model={model} toolbar={<><Link className="ar-back" href={prospectHref}>← Back to prospect</Link><span className="ar-toolbar-note">Internal view only</span><PrintButton /><SignOutForm /></>} />
     </main>
   );
 }

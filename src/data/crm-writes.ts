@@ -1,11 +1,10 @@
 import { revalidatePath } from "next/cache";
 
-import { getSupabaseAdminClient } from "@/db/client";
+import { requireOwner } from "@/auth/session";
 import { normalizeBusinessName, parseCampaignForm, parseProspectForm } from "@/domain/crm";
 
-export async function createCampaign(workspaceId: string, formData: FormData): Promise<void> {
-  const client = getSupabaseAdminClient();
-  if (!client) throw new Error("Supabase service role configuration is required to create records");
+export async function createCampaign(formData: FormData): Promise<void> {
+  const { client, workspaceId, userId } = await requireOwner();
 
   const input = parseCampaignForm(formData);
   const { error } = await client.from("campaigns").insert({
@@ -14,17 +13,16 @@ export async function createCampaign(workspaceId: string, formData: FormData): P
     target_categories: input.targetCategories,
     target_locations: input.targetLocations,
     website_filter: input.websiteFilter,
-    created_by: null,
+    created_by: userId,
   });
 
-  if (error) throw new Error(`Unable to create campaign: ${error.message}`);
+  if (error) throw new Error("Unable to create campaign");
   revalidatePath("/");
   revalidatePath("/campaigns");
 }
 
-export async function createProspect(workspaceId: string, formData: FormData): Promise<void> {
-  const client = getSupabaseAdminClient();
-  if (!client) throw new Error("Supabase service role configuration is required to create records");
+export async function createProspect(formData: FormData): Promise<void> {
+  const { client, workspaceId } = await requireOwner();
 
   const input = parseProspectForm(formData);
   const { error } = await client.from("prospects").insert({
@@ -40,7 +38,7 @@ export async function createProspect(workspaceId: string, formData: FormData): P
     postcode: input.postcode,
   });
 
-  if (error) throw new Error(`Unable to create prospect: ${error.message}`);
+  if (error) throw new Error("Unable to create prospect");
   revalidatePath("/");
   revalidatePath("/prospects");
 }

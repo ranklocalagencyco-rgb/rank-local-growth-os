@@ -5,6 +5,25 @@ export type CandidateWebsiteHint = "present" | "absent" | "unknown";
 export type CandidateStatus = "new" | "resolving" | "resolved" | "failed" | "expired";
 export type CandidateResolutionStatus = "pending" | "created" | "matched" | "ambiguous" | "rejected" | "failed";
 
+export type Workspace = {
+	id: string;
+	name: string;
+	slug: string;
+	timezone: string;
+	country_code: string;
+	send_mode: SendMode;
+	created_at: string;
+	updated_at: string;
+};
+
+export type WorkspaceUser = {
+	workspace_id: string;
+	user_id: string;
+	role: "owner" | "operator" | "analyst";
+	status: "active" | "disabled";
+	created_at: string;
+};
+
 export type Campaign = {
 	id: string;
 	workspace_id: string;
@@ -28,7 +47,7 @@ export type Campaign = {
 export type CampaignRun = {
 	id: string;
 	campaign_id: string;
-	workspace_id: string | null;
+	workspace_id: string;
 	run_type: string;
 	requested_by: string | null;
 	job_id: string | null;
@@ -402,6 +421,8 @@ type TableDefinition<Row> = {
 export type Database = {
 	public: {
 		Tables: {
+			workspaces: TableDefinition<Workspace>;
+			workspace_users: TableDefinition<WorkspaceUser>;
 			campaigns: TableDefinition<Campaign>;
 			campaign_runs: TableDefinition<CampaignRun>;
 			prospects: TableDefinition<Prospect>;
@@ -422,6 +443,10 @@ export type Database = {
 		};
 		Views: Record<string, never>;
 		Functions: {
+			is_active_owner_session: {
+				Args: { p_user_id: string; p_workspace_id: string; p_session_id: string };
+				Returns: boolean;
+			};
 			claim_jobs: {
 				Args: { p_worker_id: string; p_limit?: number; p_stale_after?: string };
 				Returns: JobRow[];

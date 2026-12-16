@@ -1,9 +1,13 @@
+import "server-only";
+
 import { z } from "zod";
 
 // Server-only secrets. Never import this module from a client component.
 // Values are read from process.env at call time so they are never inlined into browser bundles.
 
 const serverSecretsSchema = z.object({
+  workspaceId: z.string().uuid().transform((id) => id.toLowerCase()).optional(),
+  supabaseServiceRoleKey: z.string().min(1).optional(),
   dataForSeoLogin: z.string().min(1).optional(),
   dataForSeoPassword: z.string().min(1).optional(),
   googlePlacesApiKey: z.string().min(1).optional(),
@@ -24,6 +28,8 @@ export function parseServerSecrets(environment: NodeJS.ProcessEnv = process.env)
   }
 
   return serverSecretsSchema.parse({
+    workspaceId: optionalEnvironmentValue(environment.WORKSPACE_ID),
+    supabaseServiceRoleKey: optionalEnvironmentValue(environment.SUPABASE_SERVICE_ROLE_KEY),
     dataForSeoLogin: optionalEnvironmentValue(environment.DATAFORSEO_LOGIN),
     dataForSeoPassword: optionalEnvironmentValue(environment.DATAFORSEO_PASSWORD),
     googlePlacesApiKey: optionalEnvironmentValue(environment.GOOGLE_PLACES_API_KEY),

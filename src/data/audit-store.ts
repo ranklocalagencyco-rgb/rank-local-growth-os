@@ -1,7 +1,7 @@
 import type { AuditFindingInsert, AuditPageInsert, AuditRunPatch, AuditStore } from "@/audit/store";
 import type { WebsiteAuditRun } from "@/db/types";
 import { deterministicUuid } from "@/domain/deterministic-id";
-import { enqueueJob, type DbClient } from "@/jobs/queue";
+import { enqueueJob, requireJobWorkspace, type DbClient } from "@/jobs/queue";
 
 // Supabase-backed AuditStore. Every write is idempotent (deterministic ids + on-conflict ignore) so a retried job never duplicates evidence.
 
@@ -30,26 +30,29 @@ function runPatchToRow(patch: AuditRunPatch): Partial<WebsiteAuditRun> {
   return row;
 }
 
-export function createSupabaseAuditStore(client: DbClient): AuditStore {
+export function createSupabaseAuditStore(client: DbClient, scope: string): AuditStore {
   return {
     async getRun(workspaceId, runId) {
+      requireJobWorkspace(scope, workspaceId);
       const { data, error } = await client.from("website_audit_runs").select("*").eq("workspace_id", workspaceId).eq("id", runId).maybeSingle();
       if (error) throw new Error(`Unable to load audit run: ${error.message}`);
       return data;
     },
 
     async getProspect(workspaceId, prospectId) {
+      requireJobWorkspace(scope, workspaceId);
       const { data, error } = await client.from("prospects").select("id,workspace_id,display_name,website_state,website_url,canonical_domain").eq("workspace_id", workspaceId).eq("id", prospectId).maybeSingle();
       if (error) throw new Error(`Unable to load prospect: ${error.message}`);
       return data;
     },
 
     async updateRun(runId, patch) {
-      const { error } = await client.from("website_audit_runs").update(runPatchToRow(patch)).eq("id", runId);
+      const { error } = await client.from("website_audit_runs").update(runPatchToRow(patch)).eq("workspace_id", scope).eq("id", runId);
       if (error) throw new Error(`Unable to update audit run: ${error.message}`);
     },
 
     async insertPage(page: AuditPageInsert) {
+      requireJobWorkspace(scope, page.workspace_id);
       const id = auditPageId(page.audit_run_id, page.requested_url);
       const { error } = await client.from("website_audit_pages").upsert({ id, ...page }, { onConflict: "id", ignoreDuplicates: true });
       if (error) throw new Error(`Unable to store audit page: ${error.message}`);
@@ -57,12 +60,13 @@ export function createSupabaseAuditStore(client: DbClient): AuditStore {
     },
 
     async listPages(runId) {
-      const { data, error } = await client.from("website_audit_pages").select("*").eq("audit_run_id", runId).order("fetched_at", { ascending: true });
+      const { data, error } = await client.from("website_audit_pages").select("*").eq("workspace_id", scope).eq("audit_run_id", runId).order("fetched_at", { ascending: true });
       if (error) throw new Error(`Unable to load audit pages: ${error.message}`);
       return data ?? [];
     },
 
     async insertFindings(rows: AuditFindingInsert[]) {
+      for (const row of rows) requireJobWorkspace(scope, row.workspaceId);
       if (rows.length === 0) return;
       const { error } = await client.from("website_audit_findings").upsert(
         rows.map((row) => ({ id: auditFindingId(row.auditRunId, row.pageId, row.code), workspace_id: row.workspaceId, audit_run_id: row.auditRunId, prospect_id: row.prospectId, page_id: row.pageId, scope: row.scope, code: row.code, severity: row.severity, evidence_json: row.evidence, rule_version: row.ruleVersion })),
@@ -72,10 +76,12 @@ export function createSupabaseAuditStore(client: DbClient): AuditStore {
     },
 
     async enqueue(input) {
+      requireJobWorkspace(scope, input.workspaceId);
       await enqueueJob(client, input);
     },
 
     async recordActivity(input) {
+      requireJobWorkspace(scope, input.workspaceId);
       const { error } = await client.from("activity_events").upsert(
         { id: deterministicUuid("activity_event", input.idempotencyKey), workspace_id: input.workspaceId, campaign_id: null, prospect_id: input.prospectId, event_type: input.eventType, actor_type: "system", summary: input.summary, metadata: input.metadata ?? {} },
         { onConflict: "id", ignoreDuplicates: true },
@@ -84,6 +90,7 @@ export function createSupabaseAuditStore(client: DbClient): AuditStore {
     },
 
     async recordDomainEvent(input) {
+      requireJobWorkspace(scope, input.workspaceId);
       const { error } = await client.from("domain_events").upsert(
         { workspace_id: input.workspaceId, aggregate_type: input.aggregateType, aggregate_id: input.aggregateId, event_type: input.eventType, idempotency_key: input.idempotencyKey, payload: input.payload },
         { onConflict: "workspace_id,idempotency_key", ignoreDuplicates: true },

@@ -26,6 +26,23 @@ Every externally sourced field should be able to answer:
 
 # 2. Workspace/auth
 
+### Owner and machine access
+
+V1 selects one server-configured `WORKSPACE_ID`. Every business page, server action and data entry point calls `requireOwner`. The Supabase SSR client refreshes the session through middleware. The server verifies the signed claims, confirmed user, matching non-anonymous subject and live session. An exact `workspace_users` lookup must return one active owner for that user and workspace. The restricted `is_active_owner_session` RPC checks the session ID, user, expiry and membership together, including revocation before JWT expiry. If Auth sessions are unavailable, access is denied. Only a Boolean leaves this function. Never expose the Auth schema through the API.
+
+Admin credentials stay on the server. Once authorised, business queries must still constrain workspace and related parents. Creator and requester fields come from the verified user. Reads are uncached outside the current render. Logout invalidates the layout and removes the app's session cookies. Browser Back and Forward trigger a fresh GET. A tab returning to view checks its opaque session fingerprint against the server and discards stale content when access changes.
+
+`GET /api/health` returns only `{"status":"ok"}`. `GET` and `POST /api/jobs/run` use the independent machine bearer credential and return batch counts only. Claimed jobs derive store scope from the job row. A browser cookie or request parameter cannot select that scope. The local manual batch action is removed.
+
+### Access migration prechecks
+
+Review the following on a disposable copy before requesting any remote change.
+
+- Confirm migrations 001–009, matching Auth and PostgREST environments, a confirmed Auth identity, the intended active owner row and the configured workspace UUID. Verify `auth.sessions` includes `id`, `user_id` and `not_after` and that the restricted function owner can read them. Missing Auth sessions deny access, even with valid-looking claims.
+- Count null `campaign_runs.workspace_id` values. Check all 24 links listed in 010 for missing or mismatched workspaces, campaign/run/candidate relationships, prospect/source references and audit/run/page evidence. Verify existing job links belong to the same workspace. The migration deliberately fails on inconsistent links or null campaign workspaces. It does not guess replacements or rewrite records. Resolve any inconsistency through separate review and approval.
+- Plan for locks while unique indexes and constraints are validated. Keep the earlier single-column foreign keys and deletion behaviour. Recheck import and integration consumers because browser roles lose business-table privileges. Membership administration requires a separate administrative identity.
+- Confirm RLS for the 20 application tables, read-only backend access to workspace definitions and memberships, preserved operational grants and restricted execution of the four application functions. Verify positive and denied reads, writes, report access and revoked-session handling before any rollout. Keep sending, scheduled tasks and workers off while verifying.
+
 ## workspaces
 
 ```text

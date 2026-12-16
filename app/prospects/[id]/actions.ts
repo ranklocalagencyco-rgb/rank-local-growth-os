@@ -4,49 +4,30 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
 import { AuditRequestError, requestPerformanceAndScore, requestWebsiteAudit } from "@/audit/run";
-import { getSupabaseAdminClient } from "@/db/client";
-import { getWorkspaceContext } from "@/domain/workspaces";
+import { requireOwner } from "@/auth/session";
+import { isRecordId } from "@/domain/workspaces";
 
-function prospectIdFrom(formData: FormData): string {
-  const value = formData.get("prospectId");
-  if (typeof value !== "string" || !/^[0-9a-f-]{36}$/i.test(value)) throw new Error("Invalid prospect id");
-  return value;
-}
-
-function back(prospectId: string, params: Record<string, string>): never {
-  const query = new URLSearchParams(params).toString();
-  revalidatePath(`/prospects/${prospectId}`);
-  redirect(`/prospects/${prospectId}${query ? `?${query}` : ""}`);
-}
-
-/** Queues a bounded website audit for the prospect. The crawl runs in the background job worker, never in the request. */
-export async function runWebsiteAuditAction(formData: FormData): Promise<void> {
-  const prospectId = prospectIdFrom(formData);
-  const client = getSupabaseAdminClient();
-  if (!client) back(prospectId, { error: "Supabase service role configuration is required to run audits." });
-
-  const context = getWorkspaceContext();
+async function queue(formData: FormData, operation: "audit" | "score"): Promise<never> {
+  await requireOwner("/prospects");
+  const id = formData.get("prospectId");
+  if (!isRecordId(id)) redirect("/prospects");
+  const path = "/prospects/" + id;
   try {
-    await requestWebsiteAudit(client, { workspaceId: context.workspaceId, prospectId, userId: context.userId });
+    if (operation === "audit") await requestWebsiteAudit(id);
+    else await requestPerformanceAndScore(id);
   } catch (error) {
-    if (error instanceof AuditRequestError) back(prospectId, { error: error.message });
-    back(prospectId, { error: "Unable to queue the website audit. Check the server logs and that migration 006 has been applied." });
+    const message = error instanceof AuditRequestError ? error.message : "Unable to queue this request.";
+    redirect(path + "?" + new URLSearchParams({ error: message }));
   }
-  back(prospectId, { notice: "Website audit queued." });
+  revalidatePath(path);
+  const notice = operation === "audit" ? "Website audit queued." : "Performance measurement and scoring queued.";
+  redirect(path + "?" + new URLSearchParams({ notice }));
 }
 
-/** Queues performance evidence and the deterministic score for the latest completed audit. Runs in the background job worker. */
-export async function runPerformanceAndScoreAction(formData: FormData): Promise<void> {
-  const prospectId = prospectIdFrom(formData);
-  const client = getSupabaseAdminClient();
-  if (!client) back(prospectId, { error: "Supabase service role configuration is required to score audits." });
+export async function runWebsiteAuditAction(formData: FormData): Promise<never> {
+  return queue(formData, "audit");
+}
 
-  const context = getWorkspaceContext();
-  try {
-    await requestPerformanceAndScore(client, { workspaceId: context.workspaceId, prospectId });
-  } catch (error) {
-    if (error instanceof AuditRequestError) back(prospectId, { error: error.message });
-    back(prospectId, { error: "Unable to queue performance and scoring. Check the server logs and that migration 008 has been applied." });
-  }
-  back(prospectId, { notice: "Performance measurement and scoring queued." });
+export async function runPerformanceAndScoreAction(formData: FormData): Promise<never> {
+  return queue(formData, "score");
 }

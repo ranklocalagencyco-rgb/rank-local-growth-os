@@ -2,12 +2,12 @@ import Link from "next/link";
 
 import { getRuntimeConfig } from "@/config/env";
 import { getCampaigns, getProspects } from "@/data/crm";
-import { getWorkspaceContext } from "@/domain/workspaces";
+import { requireOwner } from "@/auth/session";
 
 export default async function HomePage() {
+  await requireOwner("/");
   const config = getRuntimeConfig();
-  const workspaceId = getWorkspaceContext().workspaceId;
-  const [campaigns, prospects] = await Promise.all([getCampaigns(workspaceId), getProspects(workspaceId)]);
+  const [campaigns, prospects] = await Promise.all([getCampaigns(), getProspects()]);
 
   return <main className="page-shell">
     <div className="page-heading"><div><div className="eyebrow">Growth command centre</div><h1>Good work starts with a clear pipeline.</h1><p>Track campaigns, keep prospect records grounded in source data, and preserve operator control as the system grows.</p></div></div>

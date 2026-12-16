@@ -4,7 +4,7 @@ import type { AttachProspectInput, CampaignRunPatch, CandidateInsert, CandidateP
 import type { WebsiteVerification } from "@/discovery/website/verify";
 import { deterministicUuid, valueHash } from "@/domain/deterministic-id";
 import { normalizeLocality } from "@/domain/identifiers";
-import { enqueueJob, type DbClient } from "@/jobs/queue";
+import { enqueueJob, requireJobWorkspace, type DbClient } from "@/jobs/queue";
 
 // Supabase-backed DiscoveryStore. Every write is idempotent (deterministic ids + on-conflict ignore)
 // so a retried job never duplicates CRM records.
@@ -105,7 +105,7 @@ function websiteSourceType(verification: WebsiteVerification): string {
   return verification.signals.some((signal) => signal.source === "http_probe" && signal.kind === "reachable") ? "http_probe" : "discovery_provider";
 }
 
-export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
+export function createSupabaseDiscoveryStore(client: DbClient, scope: string): DiscoveryStore {
   async function upsertSourceRef(input: { workspaceId: string; prospectId: string; provider: string; externalId: string; now: string }): Promise<string> {
     const id = deterministicUuid("source_ref", `${input.workspaceId}:${input.provider}:${input.externalId}`);
     const insert = await client.from("prospect_source_refs").upsert(
@@ -114,21 +114,21 @@ export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
     );
     if (insert.error) throw new Error(`Unable to record source reference: ${insert.error.message}`);
 
-    const existing = await client.from("prospect_source_refs").select("id").eq("workspace_id", input.workspaceId).eq("provider", input.provider).eq("external_id", input.externalId).single();
+    const existing = await client.from("prospect_source_refs").select("id").eq("workspace_id", input.workspaceId).eq("prospect_id", input.prospectId).eq("provider", input.provider).eq("external_id", input.externalId).single();
     if (existing.error) throw new Error(`Unable to load source reference: ${existing.error.message}`);
-    await client.from("prospect_source_refs").update({ last_seen_at: input.now }).eq("id", existing.data.id);
+    await client.from("prospect_source_refs").update({ last_seen_at: input.now }).eq("workspace_id", scope).eq("prospect_id", input.prospectId).eq("id", existing.data.id);
     return existing.data.id;
   }
 
   /** Points every observation recorded for a candidate at the prospect it resolved to. */
   async function linkRankObservations(candidateId: string, prospectId: string): Promise<void> {
-    const { error } = await client.from("local_rank_observations").update({ prospect_id: prospectId }).eq("candidate_id", candidateId).is("prospect_id", null);
+    const { error } = await client.from("local_rank_observations").update({ prospect_id: prospectId }).eq("workspace_id", scope).eq("candidate_id", candidateId).is("prospect_id", null);
     if (error) throw new Error(`Unable to link ranking observations: ${error.message}`);
   }
 
   async function recordVerification(input: { workspaceId: string; prospectId: string; candidateId: string; verification: WebsiteVerification; now: string }): Promise<void> {
     const { verification } = input;
-    const retire = await client.from("prospect_website_verifications").update({ is_current: false }).eq("prospect_id", input.prospectId).eq("is_current", true);
+    const retire = await client.from("prospect_website_verifications").update({ is_current: false }).eq("workspace_id", scope).eq("prospect_id", input.prospectId).eq("is_current", true);
     if (retire.error) throw new Error(`Unable to retire previous verification: ${retire.error.message}`);
 
     const insert = await client.from("prospect_website_verifications").upsert(
@@ -153,25 +153,27 @@ export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
     const update = await client
       .from("prospects")
       .update({ website_state: verification.state, website_url: verification.websiteUrl, website_verified_at: input.now, ...(verification.state === "verified_website" && verification.canonicalDomain ? { canonical_domain: verification.canonicalDomain } : {}) })
-      .eq("id", input.prospectId);
+      .eq("workspace_id", scope).eq("id", input.prospectId);
     if (update.error) throw new Error(`Unable to update prospect website state: ${update.error.message}`);
   }
 
   return {
     async getCampaign(workspaceId, campaignId): Promise<Campaign | null> {
+      requireJobWorkspace(scope, workspaceId);
       const { data, error } = await client.from("campaigns").select("*").eq("workspace_id", workspaceId).eq("id", campaignId).maybeSingle();
       if (error) throw new Error(`Unable to load campaign: ${error.message}`);
       return data;
     },
 
     async getCampaignRun(workspaceId, runId) {
+      requireJobWorkspace(scope, workspaceId);
       const { data, error } = await client.from("campaign_runs").select("*").eq("workspace_id", workspaceId).eq("id", runId).maybeSingle();
       if (error) throw new Error(`Unable to load campaign run: ${error.message}`);
       return data;
     },
 
     async updateCampaignRun(runId, patch) {
-      const { error } = await client.from("campaign_runs").update(runPatchToRow(patch)).eq("id", runId);
+      const { error } = await client.from("campaign_runs").update(runPatchToRow(patch)).eq("workspace_id", scope).eq("id", runId);
       if (error) throw new Error(`Unable to update campaign run: ${error.message}`);
     },
 
@@ -179,13 +181,14 @@ export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
       const known = new Map<string, Pick<DiscoveryCandidate, "id" | "resolution_status" | "resolved_prospect_id">>();
       if (keys.length === 0) return known;
       const refs = keys.map((key) => key.slice(key.indexOf(":") + 1));
-      const { data, error } = await client.from("discovery_candidates").select("id,provider,provider_ref,resolution_status,resolved_prospect_id").eq("campaign_id", campaignId).in("provider_ref", refs);
+      const { data, error } = await client.from("discovery_candidates").select("id,provider,provider_ref,resolution_status,resolved_prospect_id").eq("workspace_id", scope).eq("campaign_id", campaignId).in("provider_ref", refs);
       if (error) throw new Error(`Unable to load known candidates: ${error.message}`);
       for (const row of data ?? []) known.set(`${row.provider}:${row.provider_ref}`, { id: row.id, resolution_status: row.resolution_status, resolved_prospect_id: row.resolved_prospect_id });
       return known;
     },
 
     async insertCandidates(rows) {
+      for (const row of rows) requireJobWorkspace(scope, row.workspaceId);
       if (rows.length === 0) return [];
       const { data, error } = await client
         .from("discovery_candidates")
@@ -218,29 +221,32 @@ export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
 
     async touchCandidates(candidateIds, campaignRunId, lastSeenAt) {
       if (candidateIds.length === 0) return;
-      const { error } = await client.from("discovery_candidates").update({ last_seen_at: lastSeenAt }).in("id", candidateIds);
+      const { error } = await client.from("discovery_candidates").update({ last_seen_at: lastSeenAt }).eq("workspace_id", scope).in("id", candidateIds);
       if (error) throw new Error(`Unable to update candidate sightings: ${error.message}`);
       void campaignRunId;
     },
 
     async getCandidate(workspaceId, candidateId) {
+      requireJobWorkspace(scope, workspaceId);
       const { data, error } = await client.from("discovery_candidates").select("*").eq("workspace_id", workspaceId).eq("id", candidateId).maybeSingle();
       if (error) throw new Error(`Unable to load candidate: ${error.message}`);
       return data;
     },
 
     async updateCandidate(candidateId, patch) {
-      const { error } = await client.from("discovery_candidates").update(candidatePatchToRow(patch)).eq("id", candidateId);
+      const { error } = await client.from("discovery_candidates").update(candidatePatchToRow(patch)).eq("workspace_id", scope).eq("id", candidateId);
       if (error) throw new Error(`Unable to update candidate: ${error.message}`);
     },
 
     async recordRankObservations(rows) {
+      for (const row of rows) requireJobWorkspace(scope, row.workspaceId);
       if (rows.length === 0) return;
       const { error } = await client.from("local_rank_observations").upsert(rows.map(rankObservationRow), { onConflict: "id", ignoreDuplicates: true });
       if (error) throw new Error(`Unable to record ranking observations: ${error.message}`);
     },
 
     async findMatches(lookup: ResolutionLookup): Promise<ExistingProspectMatch[]> {
+      requireJobWorkspace(scope, lookup.workspaceId);
       const matches: ExistingProspectMatch[] = [];
 
       const sourceRefs = await client.from("prospect_source_refs").select("prospect_id").eq("workspace_id", lookup.workspaceId).eq("provider", lookup.provider).eq("external_id", lookup.providerRef);
@@ -272,6 +278,8 @@ export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
 
     async createProspect(input: CreateProspectInput) {
       const { candidate, details, record, verification, now } = input;
+      requireJobWorkspace(scope, candidate.workspace_id);
+      requireJobWorkspace(scope, record.workspaceId);
       const prospectId = deterministicUuid("prospect", candidate.id);
 
       const insert = await client.from("prospects").upsert(
@@ -334,11 +342,12 @@ export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
 
     async attachToProspect(input: AttachProspectInput) {
       const { candidate, details, prospectId, verification, now } = input;
+      requireJobWorkspace(scope, candidate.workspace_id);
+      const prospect = await client.from("prospects").select("website_state").eq("workspace_id", scope).eq("id", prospectId).single();
+      if (prospect.error) throw new Error("Unable to load matched prospect.");
       await upsertSourceRef({ workspaceId: candidate.workspace_id, prospectId, provider: details.provider, externalId: details.providerRef, now });
 
       if (verification) {
-        const prospect = await client.from("prospects").select("website_state").eq("id", prospectId).single();
-        if (prospect.error) throw new Error(`Unable to load matched prospect: ${prospect.error.message}`);
         const upgrade = prospect.data.website_state === "unknown" || (verification.state === "verified_website" && prospect.data.website_state !== "verified_website");
         if (upgrade) await recordVerification({ workspaceId: candidate.workspace_id, prospectId, candidateId: candidate.id, verification, now });
       }
@@ -356,10 +365,12 @@ export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
     },
 
     async enqueue(input) {
+      requireJobWorkspace(scope, input.workspaceId);
       await enqueueJob(client, { workspaceId: input.workspaceId, type: input.type, idempotencyKey: input.idempotencyKey, payload: input.payload, traceId: input.traceId });
     },
 
     async recordActivity(input) {
+      requireJobWorkspace(scope, input.workspaceId);
       const { error } = await client.from("activity_events").upsert(
         { id: deterministicUuid("activity_event", input.idempotencyKey), workspace_id: input.workspaceId, campaign_id: input.campaignId, prospect_id: input.prospectId, event_type: input.eventType, actor_type: "system", summary: input.summary, metadata: input.metadata ?? {} },
         { onConflict: "id", ignoreDuplicates: true },
@@ -368,6 +379,7 @@ export function createSupabaseDiscoveryStore(client: DbClient): DiscoveryStore {
     },
 
     async recordDomainEvent(input) {
+      requireJobWorkspace(scope, input.workspaceId);
       const { error } = await client.from("domain_events").upsert(
         { workspace_id: input.workspaceId, aggregate_type: input.aggregateType, aggregate_id: input.aggregateId, event_type: input.eventType, idempotency_key: input.idempotencyKey, payload: input.payload },
         { onConflict: "workspace_id,idempotency_key", ignoreDuplicates: true },

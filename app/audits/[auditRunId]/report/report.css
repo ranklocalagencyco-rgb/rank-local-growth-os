@@ -10,7 +10,7 @@ body:has(.audit-report) { background: #eef0ee; }
 .audit-report p { margin: 0; }
 .audit-report ul { margin: 0; padding: 0; list-style: none; }
 
-.ar-toolbar { max-width: 880px; margin: 0 auto 14px; display: flex; align-items: center; gap: 16px; font-size: 13px; }
+.ar-toolbar { flex-wrap: wrap; max-width: 880px; margin: 0 auto 14px; display: flex; align-items: center; gap: 16px; font-size: 13px; }
 .ar-back { color: var(--ar-muted); text-decoration: none; }
 .ar-back:hover { color: var(--ar-ink); }
 .ar-toolbar-note { margin-left: auto; color: var(--ar-muted); }
