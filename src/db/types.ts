@@ -404,11 +404,53 @@ export type Suppression = {
 	email_hash: string | null;
 	domain_hash: string | null;
 	phone_hash: string | null;
+	identity_keys: string[];
 	prospect_id: string | null;
 	reason: string;
 	source: string;
 	created_at: string;
 	created_by: string | null;
+};
+
+export type ProspectQualification = {
+	id: string;
+	workspace_id: string;
+	prospect_id: string;
+	verified_by: string;
+	entity_type: "limited_company" | "llp" | "scottish_partnership" | "sole_trader" | "unincorporated_partnership" | "public_body" | "unknown";
+	trading_status: "active" | "inactive" | "unknown";
+	established_trading: "yes" | "no" | "unknown";
+	client_status: "prospect" | "active_client" | "unknown";
+	service_fit: "website" | "local_seo" | "none" | "unknown";
+	territory_fit: "inside" | "outside" | "unknown";
+	contact_route: "phone" | "email" | "both" | "none" | "unknown";
+	source_type: "operator" | "companies_house";
+	source_reference: string;
+	observed_on: string;
+	identity_signature: string;
+	created_at: string;
+};
+
+export type OpportunityScore = {
+	id: string;
+	workspace_id: string;
+	prospect_id: string;
+	qualification_id: string;
+	verification_id: string;
+	audit_run_id: string | null;
+	audit_score_id: string | null;
+	score_version: string;
+	input_revision: string;
+	freshness_days: number;
+	total_score: number;
+	commercial_strength: number;
+	digital_gap: number;
+	reachability: number;
+	service_fit: number;
+	timing: number;
+	explanation_json: Record<string, unknown>;
+	created_by: string;
+	created_at: string;
 };
 
 type TableDefinition<Row> = {
@@ -440,9 +482,19 @@ export type Database = {
 			domain_events: TableDefinition<DomainEventRow>;
 			activity_events: TableDefinition<ActivityEvent>;
 			suppressions: TableDefinition<Suppression>;
+			prospect_qualifications: TableDefinition<ProspectQualification>;
+			opportunity_scores: TableDefinition<OpportunityScore>;
 		};
 		Views: Record<string, never>;
 		Functions: {
+			qualification_snapshot: {
+				Args: { p_workspace_id: string; p_prospect_id?: string; p_after?: string; p_freshness_days?: number; p_score_version?: string };
+				Returns: { snapshot: Record<string, unknown> }[];
+			};
+			record_qualification: {
+				Args: { p_workspace_id: string; p_prospect_id: string; p_owner_id: string; p_revision: string; p_operation: string; p_entry_id: string; p_values: Record<string, unknown> };
+				Returns: string;
+			};
 			is_active_owner_session: {
 				Args: { p_user_id: string; p_workspace_id: string; p_session_id: string };
 				Returns: boolean;

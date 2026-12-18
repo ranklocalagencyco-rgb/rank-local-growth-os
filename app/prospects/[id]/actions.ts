@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { AuditRequestError, requestPerformanceAndScore, requestWebsiteAudit } from "@/audit/run";
 import { requireOwner } from "@/auth/session";
+import { recordQualification, type ReviewOperation } from "@/data/qualification";
 import { isRecordId } from "@/domain/workspaces";
 
 async function queue(formData: FormData, operation: "audit" | "score"): Promise<never> {
@@ -32,4 +33,27 @@ export async function runWebsiteAuditAction(formData: FormData): Promise<never> 
 
 export async function runPerformanceAndScoreAction(formData: FormData): Promise<never> {
   return queue(formData, "score");
+}
+
+async function review(form: FormData, operation: ReviewOperation): Promise<never> {
+  await requireOwner("/prospects");
+  const id = form.get("prospectId");
+  if (!isRecordId(id)) redirect("/prospects");
+  const result = await recordQualification(operation, form);
+  const path = "/prospects/" + id;
+  revalidatePath("/prospects");
+  revalidatePath(path);
+  redirect(path + "?review=" + result + "#qualification");
+}
+
+export async function saveVerificationAction(form: FormData): Promise<never> {
+  return review(form, "verify");
+}
+
+export async function calculateOpportunityAction(form: FormData): Promise<never> {
+  return review(form, "score");
+}
+
+export async function suppressProspectAction(form: FormData): Promise<never> {
+  return review(form, "suppress");
 }

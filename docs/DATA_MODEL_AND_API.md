@@ -383,6 +383,7 @@ scope
 email_hash
 domain_hash
 phone_hash
+identity_keys text[]
 prospect_id nullable
 reason
 source
@@ -531,11 +532,23 @@ evidence_item_id
 
 # 9. Scores
 
+## prospect_qualifications
+
+Migration 012 records an owner's dated business evidence, source type and reference, entity, trading status, trading duration, client status, fit and contact route. A signature ties the evidence to the prospect details at verification. The append-only records have workspace-scoped parent keys. See [Qualification and ranking](QUALIFICATION.md) for the server-only snapshot and decision RPCs.
+
 ## opportunity_scores
 
 ```text
 id
+workspace_id
 prospect_id
+qualification_id
+verification_id
+audit_run_id nullable
+audit_score_id nullable
+input_revision
+freshness_days
+created_by
 score_version
 total_score
 commercial_strength
@@ -548,6 +561,8 @@ created_at
 ```
 
 ## score_evidence
+
+Migration 012 stores the logical contribution records below in `explanation_json.contributions` on the score. Each component has a rule, points, maximum, explanation and dated references. The foreign keys on the score anchor the source records. No separate join table is needed for this version.
 
 ```text
 score_id

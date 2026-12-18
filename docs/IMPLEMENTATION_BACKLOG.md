@@ -63,7 +63,9 @@ Sprint 1 implementation pending independent acceptance. Requires server-verified
 ## RL-017 Deduplication service
 ## RL-018 Entity-merge review queue
 ## RL-019 Suppression store
+- Implemented for review in migration 012. Owner-confirmed suppression retains matching identity hashes across campaigns and reimports.
 ## RL-020 Suppression preflight service
+- The [qualification workflow](QUALIFICATION.md) checks suppression on every read and decision. Import, enrichment and outbound preflights remain separate work.
 ## RL-021 Compliance profile + policy engine
 ## RL-022 Activity timeline
 
@@ -182,10 +184,13 @@ Acceptance:
 # EPIC 4 — Scoring & Research
 
 ## RL-070 Score v1 rules
+- Implemented for review. [Opportunity scoring v1](QUALIFICATION.md) uses current dated verification and stored website evidence to rank prospects for human review.
 - implemented: `audit-score/v1` (`src/audit/score/`), a website-quality score from stored evidence with pass / partial / fail / not-evaluated rules, denominator normalization and evidence-sufficiency states; documented in `docs/AUDIT_SCORE.md`. This is the audit score, not the Opportunity Score of spec §12.
 ## RL-071 Score versioning
+- Migration 012 records immutable opportunity score components, source links, version, evidence window and input revision.
 - implemented for the audit score: `scoring_version` on immutable `website_audit_scores` rows, unique per (audit run, version).
 ## RL-072 Score explanation UI
+- The private prospect page explains each opportunity contribution. The ranked list links to the full decision and withholds outdated scores.
 - minimal internal panel on the prospect page (overall, status, categories, mobile/desktop performance, field-data availability, coverage, version). The per-rule explanation view is part of the client report (RL-072a).
 ## RL-072a Client-facing website audit report
 - implemented: `/audits/[auditRunId]/report`, a server-rendered, printable report built only from stored evidence (run, pages, findings, performance observations, score breakdown) through a pure model (`src/report/model.ts`) and static label maps (`src/report/labels.ts`); score-state handling (complete / provisional / insufficient / pending), blocked-audit state, historical-version notice, A4 print stylesheet, "View client report" on the prospect page. No LLM, no recommendations, no migration, no public access. Spec: `docs/AUDIT_REPORT.md`.

@@ -12,7 +12,7 @@ Open http://localhost:3000. The app can build without credentials. Business page
 
 ### Owner sign-in
 
-1. In an isolated Supabase environment, apply migrations 001–011. Provision a confirmed email/password Auth user and an active `owner` membership in `workspace_users` for the configured workspace. Its `user_id` must equal the Auth UUID. The seed alone cannot grant a session. There is no application signup, membership editor or workspace selector.
+1. In an isolated Supabase environment, apply migrations 001–012. Provision a confirmed email/password Auth user and an active `owner` membership in `workspace_users` for the configured workspace. Its `user_id` must equal the Auth UUID. The seed alone cannot grant a session. There is no application signup, membership editor or workspace selector.
 2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for that environment. Set `WORKSPACE_ID` and `SUPABASE_SERVICE_ROLE_KEY` only on the server. Never put keys, tokens or real credentials in fixtures or source control.
 3. Sign in at `/login`. After verification, approved internal page paths can be restored. Query strings and submitted form bodies are discarded. Sign out in the header or report toolbar. If Auth cannot confirm revocation the browser session is cleared and the user is warned to check the account with an administrator.
 4. Use HTTPS outside local development. Session cookies are HttpOnly, SameSite Lax and Secure in production or any non-local environment. Missing configuration, Auth or membership fails closed. See [the access contract](docs/DATA_MODEL_AND_API.md#2-workspaceauth).
@@ -26,9 +26,13 @@ npm run lint
 npm run build
 ```
 
-Migrations in `supabase/migrations/` are forward-only. Run `bash ai/scripts/quality-gate.sh --with-migrations` to replay 001–011 on disposable Docker Postgres, apply the seed and reapply 011. Run `supabase/tests/010_workspace_access.sql` via `psql -v ON_ERROR_STOP=1` on a disposable database as its administrator for rollback-only privilege and integrity assertions. The Postgres stubs have no GoTrue sessions. Separately test sign-in, refresh, logout, revocation and two isolated workspaces with disposable Supabase Auth and PostgREST. Use synthetic data and mocked jobs only.
+Migrations in `supabase/migrations/` are forward-only. Run `bash ai/scripts/quality-gate.sh --with-migrations` to replay 001–012 on disposable Docker Postgres, apply the seed and reapply 012. Run `supabase/tests/010_workspace_access.sql` and `supabase/tests/012_qualification_ranking.sql` via `psql -v ON_ERROR_STOP=1` on a disposable database as its administrator for rollback-only privilege and integrity assertions. The Postgres stubs have no GoTrue sessions. Separately test sign-in, refresh, logout, revocation and two isolated workspaces with disposable Supabase Auth and PostgREST. Use synthetic data and mocked jobs only.
 
 Before any approved rollout, review the [migration prechecks](docs/DATA_MODEL_AND_API.md#access-migration-prechecks). Remote database work requires explicit approval. Only then use the Supabase CLI dry run (`npx supabase db push --dry-run`) to verify the intended migration list before any separately approved application (`npx supabase db push`). Never edit migration history or paste migrations into the SQL editor. A reversal requires a reviewed, environment-specific forward migration.
+
+## Private qualification and ranking
+
+Apply migration 012 to the isolated database and refresh the API schema before testing. In **Prospects**, open a business, record dated verification and review its qualification decision. Eligible records can be scored for internal review. The ranked list shows current scores only. Suppression requires explicit confirmation and applies across this workspace. See [the evidence and scoring policy](docs/QUALIFICATION.md) for the 90-day default, exclusion rules, required checks and limits. This feature makes no external requests and never authorises contact.
 
 ## Discovery and audit recovery
 
