@@ -55,7 +55,7 @@ function enrichingProvider(answer: (ref: string) => DiscoveryCandidateInput | nu
 }
 
 function verified(overrides: Partial<WebsiteVerification> = {}): WebsiteVerification {
-  return { state: "verified_website", websiteUrl: "https://www.abroofing.co.uk", canonicalDomain: "abroofing.co.uk", confidence: 0.95, signals: [], reasons: [], verifierVersion: "v1", ...overrides };
+  return { state: "verified_website", websiteUrl: "https://www.abroofing.co.uk", canonicalDomain: "abroofing.co.uk", confidence: 0.95, signals: [], reasons: [], verifierVersion: "v2", ...overrides };
 }
 
 describe("resolution decisions", () => {
@@ -127,6 +127,12 @@ class MemoryStore implements DiscoveryStore {
 
   async getCampaign() { return this.campaign; }
   async getCampaignRun() { return this.run; }
+  async failActiveRun(id: string, parent: string, job: string, finishedAt: string) {
+    if (this.run.id === id && this.run.campaign_id === parent && this.run.job_id === job && ["running", "queued"].includes(this.run.status)) {
+      this.run.status = "failed";
+      this.run.finished_at = finishedAt;
+    }
+  }
   async updateCampaignRun(_id: string, patch: Parameters<DiscoveryStore["updateCampaignRun"]>[1]) {
     if (patch.status !== undefined) this.run.status = patch.status;
     if (patch.startedAt !== undefined) this.run.started_at = patch.startedAt;
@@ -142,12 +148,12 @@ class MemoryStore implements DiscoveryStore {
     if (patch.errorSummary !== undefined) this.run.error_summary = patch.errorSummary;
   }
   async findKnownCandidates(_campaignId: string, keys: string[]) {
-    const known = new Map<string, Pick<DiscoveryCandidate, "id" | "resolution_status" | "resolved_prospect_id">>();
-    for (const row of this.candidates.values()) if (keys.includes(row.dedupe_key ?? "")) known.set(row.dedupe_key!, { id: row.id, resolution_status: row.resolution_status, resolved_prospect_id: row.resolved_prospect_id });
+    const known = new Map<string, Pick<DiscoveryCandidate, "id" | "campaign_run_id" | "resolution_status" | "resolved_prospect_id">>();
+    for (const row of this.candidates.values()) if (keys.includes(row.dedupe_key ?? "")) known.set(row.dedupe_key!, { id: row.id, campaign_run_id: row.campaign_run_id, resolution_status: row.resolution_status, resolved_prospect_id: row.resolved_prospect_id });
     return known;
   }
   async insertCandidates(rows: CandidateInsert[]) {
-    return rows.map((row) => { const inserted = this.seedCandidate(row.input, { expires_at: row.expiresAt }); return { id: inserted.id, provider: inserted.provider, provider_ref: inserted.provider_ref }; });
+    return rows.map((row) => { const inserted = this.seedCandidate(row.input, { campaign_run_id: row.campaignRunId, expires_at: row.expiresAt }); return { id: inserted.id, provider: inserted.provider, provider_ref: inserted.provider_ref }; });
   }
   async touchCandidates(ids: string[], _runId: string, lastSeenAt: string) { for (const id of ids) this.candidates.get(id)!.last_seen_at = lastSeenAt; }
   async getCandidate(_workspaceId: string, id: string) { return this.candidates.get(id) ?? null; }
@@ -584,6 +590,93 @@ describe("discovery run job", () => {
     expect(store.jobs.filter((job) => job.type === CANDIDATE_RESOLVE_JOB)).toHaveLength(2);
   });
 
+  it("replays an interrupted candidate page once without a second billable search or lost events", async () => {
+    const store = new MemoryStore();
+    const provider = dataForSeoProvider({ "roofer|Uxbridge|": {
+      candidates: [ranked("a", 1), ranked("a", 2), ranked("b", 3), ranked("c", 4), ranked("d", 5)], nextPageToken: null, requestCount: 1, costUsd: 0.002,
+    } });
+    const record = store.recordDomainEvent.bind(store);
+    store.recordDomainEvent = async (event) => {
+      if (store.events.length === 1) {
+        store.recordDomainEvent = record;
+        throw new Error("interrupted");
+      }
+      await record(event);
+    };
+    const run = () => runDiscovery({ campaignRunId: runId, campaignId }, context(), { store, getProvider: () => provider, config: { ...config, discoveryMaxRequestsPerRun: 1 } });
+    await expect(run()).rejects.toThrow("interrupted");
+    expect(store.candidates.size).toBe(4);
+    expect(store.run.provider_requests).toBe(1);
+    await run();
+    await run();
+    expect(provider.queries).toHaveLength(1);
+    expect(store.run).toMatchObject({ status: "completed", candidates_seen: 4, provider_requests: 1, provider_cost_usd: 0.002, cursor_json: { unitIndex: 1 } });
+    expect(store.run.cursor_json).not.toHaveProperty("stagedPage");
+    expect(store.events).toHaveLength(4);
+    expect(store.jobs).toHaveLength(4);
+    expect(store.rankObservations).toHaveLength(4);
+  });
+
+  it("closes only the active linked run after terminal local persistence failure", async () => {
+    const store = new MemoryStore();
+    const final = context();
+    final.job.attempts = final.job.max_attempts;
+    store.run.job_id = final.job.id;
+    const provider = dataForSeoProvider({ "roofer|Uxbridge|": { candidates: [ranked("a", 1)], nextPageToken: null, requestCount: 1 } });
+    const attempt = () => runDiscovery({ campaignRunId: runId, campaignId }, final, { store, getProvider: () => provider, config });
+    store.recordDomainEvent = async () => { throw new Error("interrupted"); };
+    await expect(attempt()).rejects.toThrow("interrupted");
+    expect(store.run.status).toBe("failed");
+    expect(store.run.finished_at).toBeTruthy();
+    await attempt();
+    expect(provider.queries).toHaveLength(1);
+    expect(store.candidates.size).toBe(1);
+    store.run.job_id = "different";
+    store.run.status = "running";
+    await expect(attempt()).rejects.toThrow("Campaign run not found");
+    expect(store.run.status).toBe("running");
+    expect(provider.queries).toHaveLength(1);
+  });
+
+  it("reserves uncertain submissions and never automatically resubmits an unconfirmed paid search", async () => {
+    const store = new MemoryStore();
+    let requests = 0;
+    const provider = { ...dataForSeoProvider({}), async searchCandidates(): Promise<never> {
+      requests += 1;
+      expect(store.run.provider_requests).toBe(1);
+      expect(store.run.cursor_json).toHaveProperty("submissionPending", true);
+      throw new Error("response lost");
+    } };
+    const run = () => runDiscovery({ campaignRunId: runId, campaignId }, context(), { store, getProvider: () => provider, config });
+    await expect(run()).rejects.toThrow("Check usage");
+    await run();
+    expect(requests).toBe(1);
+    expect(store.run).toMatchObject({ status: "failed", provider_requests: 1, provider_cost_usd: 0 });
+  });
+
+  it("fails closed for corrupt, expired and provider-mismatched checkpoints, including pending tasks at the cap", async () => {
+    for (const row of [
+      { pendingTask: { taskRef: "paid", postedAt: "not a date", polls: 1 } },
+      { pendingTask: { taskRef: "paid", postedAt: "2999-01-01", polls: 1 } },
+      { submissionPending: true }, { stagedPage: { expiresAtMs: 1 } }, { pageExpired: true },
+    ]) {
+      const store = new MemoryStore();
+      Object.assign(store.run, { status: "running", cursor_json: row, provider: "dataforseo", provider_requests: 1 });
+      const provider = dataForSeoProvider({}, "standard");
+      await expect(runDiscovery({ campaignRunId: runId, campaignId }, context(), { store, getProvider: () => provider, config })).rejects.toMatchObject({ name: "NonRetryableJobError" });
+      expect(provider.queries).toHaveLength(0);
+    }
+    const store = new MemoryStore();
+    Object.assign(store.run, { status: "running", provider: "dataforseo", provider_requests: 1, cursor_json: { pendingTask: { taskRef: "paid", postedAt: new Date().toISOString() } } });
+    const provider = fakeProvider({});
+    const deps = { store, getProvider: () => provider, config: { ...config, discoveryMaxRequestsPerRun: 1 } };
+    await expect(runDiscovery({ campaignRunId: runId, campaignId }, context(), deps)).rejects.toThrow("provider changed");
+    expect(provider.queries).toHaveLength(0);
+    const candidate = store.seedCandidate(ranked("a", 1), { content_purged_at: at });
+    await expect(resolveCandidate({ campaignId, candidateId: candidate.id }, context(), deps)).rejects.toThrow("provider differs");
+    expect(provider.detailCalls).toBe(0);
+  });
+
   it("stops at the provider request cap (environment ceiling, campaign may only lower it) and says so", async () => {
     const pages = Object.fromEntries(["Uxbridge", "Hayes", "Ruislip"].map((location, index) => [`roofer|${location}|`, { candidates: [ranked(`ChIJ${index}`, 1)], nextPageToken: null, requestCount: 1, costUsd: 0.002 }]));
 
@@ -636,6 +729,29 @@ describe("discovery run job", () => {
     expect(store.run.provider_cost_usd).toBeCloseTo(0.0012, 6);
     expect(store.run.cursor_json).toEqual({ unitIndex: 2, pageToken: null, pagesFetched: 0 });
     expect(store.rankObservations).toHaveLength(3);
+  });
+
+  it("allows existing task reads at the search cap, closing the run and pending candidate on final transient failure", async () => {
+    const store = new MemoryStore();
+    const payload = { campaignRunId: runId, campaignId };
+    Object.assign(store.run, { status: "running", provider: "dataforseo", provider_requests: 1, cursor_json: { pendingTask: { taskRef: "paid", postedAt: new Date().toISOString() } } });
+    const calls: string[] = [];
+    const provider = { ...dataForSeoProvider({}, "standard"), async searchCandidates(query: DiscoverySearchQuery): Promise<never> {
+      calls.push(query.pendingTaskRef ?? "new billable request");
+      throw new Error("read interrupted");
+    } };
+    const deps = { store, getProvider: () => provider, config: { ...config, discoveryMaxRequestsPerRun: 1 } };
+    await expect(runDiscovery(payload, context(), deps)).rejects.toThrow("read interrupted");
+    expect(store.run.status).toBe("running");
+    const final = context();
+    final.job.attempts = final.job.max_attempts;
+    await expect(runDiscovery(payload, final, deps)).rejects.toThrow("could not be retrieved");
+    expect(store.run).toMatchObject({ status: "failed", provider_requests: 1 });
+    expect(calls).toEqual(["paid", "paid"]);
+    const candidate = store.seedCandidate(stageOne({ providerRef: "missing" }));
+    const details = enrichingProvider(() => { throw new Error("request failed"); });
+    await expect(resolveCandidate({ campaignId, candidateId: candidate.id }, final, { ...deps, getProvider: () => details })).rejects.toThrow("could not be retrieved");
+    expect(candidate).toMatchObject({ status: "failed", resolution_status: "failed" });
   });
 
   it("fails the run when a queued task never completes within the timeout", async () => {

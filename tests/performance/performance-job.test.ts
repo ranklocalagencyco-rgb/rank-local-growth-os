@@ -97,6 +97,16 @@ async function drive(store: PerformanceStore, provider: PerformanceProvider | nu
 }
 
 describe("performance audit job", () => {
+  it("ignores a late invocation of a dead-lettered or completed job without making a request", async () => {
+    for (const status of ["dead_letter", "completed"] as const) {
+      const store = new MemoryPerformanceStore();
+      const provider = scriptedProvider([]);
+      await runPerformanceAudit(payload, { ...context(), job: { ...context().job, status } }, deps(store, provider));
+      expect(provider.requests).toHaveLength(0);
+      expect(store.jobs).toHaveLength(0);
+    }
+  });
+
   it("measures mobile then desktop with exactly one bounded request each, then enqueues the score", async () => {
     const store = new MemoryPerformanceStore();
     const provider = scriptedProvider([]);

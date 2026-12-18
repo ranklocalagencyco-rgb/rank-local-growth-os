@@ -32,6 +32,12 @@ audit.score ── pure calculation over stored rows ──► insert-if-absent
 - Transient failures (rate limit, 5xx, timeout, network) are rethrown once for queue backoff; permanent failures (invalid request, rejected key, target page could not be analysed) are recorded immediately. When every row is terminal the score is enqueued regardless, so an unavailable provider never blocks scoring; it does cap that score at `provisional` (§5.4).
 - `audit.performance` declares a 42 s budget to the job processor (`JobRegistry.register(..., { budgetMs })`): it is only started when a whole provider request fits the batch, and the request timeout is `min(PERFORMANCE_REQUEST_TIMEOUT_MS, time left − 3 s)`.
 
+### Recovery after exhausted measurement attempts
+
+Migration 011 makes a matching `audit.performance` dead letter discoverable even when it has no observations or the last pending row was already closed. The existing batch checks a bounded, rotating selection. The owner may request the same recovery for the displayed audit. Both paths verify workspace, prospect, run, job type, key and status. They never contact a provider or reopen the job.
+
+Only `pending` measurements become `failed` with `performance_job_exhausted`. Keep prior results. Record one deterministic `audit.performance_recovered` activity and then enqueue `audit.score:<runId>:audit-score/v2`. If interrupted before enqueue, the next scan can finish the work. The operator sees one inline warning and the unavailable strategies. A missing Performance category makes an otherwise well-covered score provisional. Existing scores remain immutable and blocked runs retain their separate coverage treatment.
+
 ## 3. Categories and weights
 
 | Category | Weight | Why |
@@ -165,6 +171,6 @@ A score row is immutable: `unique (audit_run_id, scoring_version)`, inserted if 
 ## 7. Known limitations
 
 - `audit-rules/v3` treats any path containing a location hub segment as a hub, so its `location_pages_missing` finding can fire for a site whose town pages live under `/areas-we-cover/…`. The score does not inherit this (§4); the rule itself is unchanged in this version.
-- If the `audit.performance` job dead-letters on an infrastructure error (not a provider error), its observation rows stay `pending` and no score is written until the job is re-queued by an operator. Tracked as RL-066.
+- Recovery depends on database availability and a subsequent authorised batch or owner request. Review an unavailable recovery scan, a dead score job, a missing job link or an inconsistent parent separately. Other jobs can still be leased when the recovery scan fails.
 - The score trusts the crawl evidence it is given. Bot-challenge documents served with HTTP 200 are detected by the crawler since RL-067 (§5.6); a challenge the detector does not recognise ([`AUDIT_RULES.md`](AUDIT_RULES.md) §7.4) would still be scored as the website. One historical row is affected and deliberately left as written: an `audit-score/v1` `complete` score computed on 2026-09-19 from a one-page challenge document. Treat any pre-v4 completed run with one page and a near-empty homepage as not measured.
 - Lab metrics come from one synthetic run and vary between runs; the stored observation, not a re-measurement, is what a score is reproducible from.

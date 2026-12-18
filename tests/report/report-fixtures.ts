@@ -12,7 +12,7 @@ const prospectId = "33333333-3333-4333-8333-333333333333";
 export const runId = "44444444-4444-4444-8444-444444444444";
 
 export function runRow(input: AuditScoreInput["run"], overrides: Partial<WebsiteAuditRun> = {}): WebsiteAuditRun {
-  return { id: runId, workspace_id: workspaceId, prospect_id: prospectId, job_id: null, requested_by: null, status: "completed", website_url: "https://example-roofing.co.uk", canonical_domain: "example-roofing.co.uk", crawler_version: "audit-crawler/v4", rules_version: "audit-rules/v4", started_at: at, completed_at: at, failed_at: null, blocked_at: null, pages_attempted: input.pages_attempted, pages_succeeded: input.pages_attempted, pages_failed: 0, error_summary: null, site_summary_json: input.site_summary_json, crawl_state_json: {}, retention_class: "audit_evidence", created_at: at, updated_at: at, ...overrides };
+  return { id: runId, workspace_id: workspaceId, prospect_id: prospectId, job_id: null, requested_by: null, status: "completed", website_url: "https://example-roofing.co.uk", canonical_domain: "example-roofing.co.uk", crawler_version: "audit-crawler/v5", rules_version: "audit-rules/v4", started_at: at, completed_at: at, failed_at: null, blocked_at: null, pages_attempted: input.pages_attempted, pages_succeeded: input.pages_attempted, pages_failed: 0, error_summary: null, site_summary_json: input.site_summary_json, crawl_state_json: {}, retention_class: "audit_evidence", created_at: at, updated_at: at, ...overrides };
 }
 
 export function scoreRow(input: AuditScoreInput, overrides: Partial<WebsiteAuditScore> = {}): WebsiteAuditScore {
@@ -33,7 +33,7 @@ const challenge = { detected: true, kind: "bot_challenge", confidence: "high", r
 /** A blocked run exactly as the audit job stores it: one provenance row, the blocked summary, one operational finding. */
 export function blockedReportData(observations: WebsitePerformanceObservation[]): AuditReportData {
   const row = page("/", { title: null, meta_description: null, h1_count: 0, h1_text: [], h2_count: 0, canonical_url: null, has_viewport: false, word_count: 0, internal_link_count: 0, json_ld_count: 0, schema_types: [], has_structured_data: false }, { renderingMode: "unknown", nap: null, challenge });
-  const input: AuditScoreInput = { run: { crawler_version: "audit-crawler/v4", rules_version: "audit-rules/v4", pages_attempted: 1, site_summary_json: { homepageUrl: "https://example-roofing.co.uk", homepageFinalUrl: "https://example-roofing.co.uk/", homepageStatus: 200, homepageRedirectChain: [], crawlBlocked: true, challenge } }, pages: [row], observations };
+  const input: AuditScoreInput = { run: { crawler_version: "audit-crawler/v5", rules_version: "audit-rules/v4", pages_attempted: 1, site_summary_json: { homepageUrl: "https://example-roofing.co.uk", homepageFinalUrl: "https://example-roofing.co.uk/", homepageStatus: 200, homepageRedirectChain: [], crawlBlocked: true, challenge } }, pages: [row], observations };
   return { run: runRow(input.run, { status: "blocked", blocked_at: at, completed_at: null, pages_succeeded: 0, pages_failed: 1 }), prospect: { id: prospectId, display_name: "Example Roofing", canonical_domain: "example-roofing.co.uk", website_url: "https://example-roofing.co.uk" }, pages: [row], findings: [finding("challenge_page_detected", "info", "page", { path: "/", kind: "bot_challenge" })], observations, score: scoreRow(input) };
 }
 

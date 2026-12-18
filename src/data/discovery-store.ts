@@ -172,18 +172,25 @@ export function createSupabaseDiscoveryStore(client: DbClient, scope: string): D
       return data;
     },
 
+    async failActiveRun(runId, campaignId, jobId, finishedAt) {
+      const { error } = await client.from("campaign_runs").update({
+        status: "failed", finished_at: finishedAt, error_summary: "Discovery could not finish storing this page. Check usage before starting another run.",
+      }).eq("workspace_id", scope).eq("campaign_id", campaignId).eq("id", runId).eq("job_id", jobId).in("status", ["running", "queued"]);
+      if (error) throw new Error("Unable to close the unfinished discovery run.");
+    },
+
     async updateCampaignRun(runId, patch) {
       const { error } = await client.from("campaign_runs").update(runPatchToRow(patch)).eq("workspace_id", scope).eq("id", runId);
       if (error) throw new Error(`Unable to update campaign run: ${error.message}`);
     },
 
     async findKnownCandidates(campaignId, keys) {
-      const known = new Map<string, Pick<DiscoveryCandidate, "id" | "resolution_status" | "resolved_prospect_id">>();
+      const known = new Map<string, Pick<DiscoveryCandidate, "id" | "campaign_run_id" | "resolution_status" | "resolved_prospect_id">>();
       if (keys.length === 0) return known;
       const refs = keys.map((key) => key.slice(key.indexOf(":") + 1));
-      const { data, error } = await client.from("discovery_candidates").select("id,provider,provider_ref,resolution_status,resolved_prospect_id").eq("workspace_id", scope).eq("campaign_id", campaignId).in("provider_ref", refs);
+      const { data, error } = await client.from("discovery_candidates").select("id,provider,provider_ref,campaign_run_id,resolution_status,resolved_prospect_id").eq("workspace_id", scope).eq("campaign_id", campaignId).in("provider_ref", refs);
       if (error) throw new Error(`Unable to load known candidates: ${error.message}`);
-      for (const row of data ?? []) known.set(`${row.provider}:${row.provider_ref}`, { id: row.id, resolution_status: row.resolution_status, resolved_prospect_id: row.resolved_prospect_id });
+      for (const row of data ?? []) known.set(`${row.provider}:${row.provider_ref}`, { id: row.id, campaign_run_id: row.campaign_run_id, resolution_status: row.resolution_status, resolved_prospect_id: row.resolved_prospect_id });
       return known;
     },
 

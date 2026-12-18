@@ -82,10 +82,11 @@ export type AttachProspectInput = {
 export interface DiscoveryStore {
   getCampaign(workspaceId: string, campaignId: string): Promise<Campaign | null>;
   getCampaignRun(workspaceId: string, runId: string): Promise<CampaignRun | null>;
+  failActiveRun(runId: string, campaignId: string, jobId: string, finishedAt: string): Promise<void>;
   updateCampaignRun(runId: string, patch: CampaignRunPatch): Promise<void>;
 
   /** Returns existing candidates for the campaign keyed by dedupe key. */
-  findKnownCandidates(campaignId: string, keys: string[]): Promise<Map<string, Pick<DiscoveryCandidate, "id" | "resolution_status" | "resolved_prospect_id">>>;
+  findKnownCandidates(campaignId: string, keys: string[]): Promise<Map<string, Pick<DiscoveryCandidate, "id" | "campaign_run_id" | "resolution_status" | "resolved_prospect_id">>>;
   insertCandidates(rows: CandidateInsert[]): Promise<Pick<DiscoveryCandidate, "id" | "provider" | "provider_ref">[]>;
   touchCandidates(candidateIds: string[], campaignRunId: string, lastSeenAt: string): Promise<void>;
   getCandidate(workspaceId: string, candidateId: string): Promise<DiscoveryCandidate | null>;

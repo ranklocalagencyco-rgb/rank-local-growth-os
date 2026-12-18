@@ -26,7 +26,8 @@ describe("rendered client report", () => {
     const body = text(html);
     for (const expected of ["Example Roofing", "example-roofing.co.uk", "Audited 19 September 2026", "83.88 / 100", "Complete", "Evidence coverage", "96%", "24.93 / 25", "16 / 25", "20 / 20", "12.95 / 20", "10 / 10", "LocalBusiness structured data was not detected", "What is working well", "The website is served over HTTPS", "Mobile 66 / 100", "Desktop 80 / 100", "10.4 s", "Poor", "Real-user (CrUX) data was not available for this URL", "Every page the crawler discovered was evaluated", "Score breakdown", "audit-score/v2"]) expect(body, expected).toContain(expected);
     expect(body).not.toContain("Audit blocked");
-    expect(body).not.toContain("earlier audit version");
+    expect(body).toContain("earlier audit version");
+    expect(body).toContain("Crawler: audit-crawler/v4 (current: audit-crawler/v5)");
     // Privacy: counts and states only; the fixture's phone numbers, email, street address and postcode never reach the page.
     expect(body).toContain("3 phone numbers detected, on 15 of 15 pages.");
     for (const rawValue of ["07700 900111", "07700900111", "01632 960111", "07700 900222", "office@example-roofing.co.uk", "UB9 9ZZ", "1 Example Yard"]) expect(html, rawValue).not.toContain(rawValue);

@@ -49,6 +49,7 @@ function withoutCredentials(value: string): string {
 }
 
 export async function runPerformanceAudit(payload: PerformanceAuditPayload, context: Pick<JobContext, "deadline" | "job" | "logger">, deps: PerformanceJobDependencies): Promise<JobOutcome> {
+  if (context.job.status === "dead_letter" || context.job.status === "completed") return { status: "completed" };
   const { store, config } = deps;
   const workspaceId = context.job.workspace_id;
 

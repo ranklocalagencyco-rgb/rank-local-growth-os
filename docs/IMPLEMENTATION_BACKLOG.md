@@ -105,6 +105,7 @@ getReferenceDetails()
 ## RL-034 Candidate review UI
 ## RL-035 Candidate resolver
 ## RL-036 Official website verifier
+- Reliability update for review. Verifier `v2` treats timeouts and rate limits as inconclusive. A 403 still establishes reachability. Search attempts, staged-page recovery and expiry are covered by the discovery regressions and migration 011.
 ## RL-037 Companies House adapter
 ## RL-038 Corporate-entity classifier
 ## RL-039 Discovery quality metrics
@@ -146,10 +147,14 @@ Critical security ticket.
 ## RL-063 audit summary UI
 - minimal panel on the prospect page (status, pages, findings).
 ## RL-064 evidence inspector
+- Implemented for review. Expand a finding on the private prospect page to see stored page paths, sample counts, measurements and thresholds when present. The report shares the same allow-listed evidence.
+
 ## RL-065 audit retry/failure UI
-## RL-066 recover audits stranded by a dead-lettered `audit.performance` job (future reliability ticket, not started)
-- known gap (`docs/AUDIT_SCORE.md` §7): if `audit.performance` dead-letters on an infrastructure error rather than a provider error, its observation rows stay `pending`, `audit.score` is never enqueued and the audit has no score until an operator re-queues the job.
-- wanted: a deterministic, idempotent recovery path, e.g. on dead-letter mark the run's still-`pending` observations `failed` with a safe `error_code` and enqueue `audit.score` (which then reports `provisional` with Performance withheld), plus an operator-visible signal. Must follow `ai/rules/jobs-contract.md`; terminal rows are still never rewritten.
+- Implemented for review. Active and retrying work cannot be submitted twice. An eligible owner can request a fresh audit after a failure. The server checks the latest run and linked dead job before closing a stale active audit. Measurement controls target the displayed run.
+
+## RL-066 recover audits stranded by a dead-lettered `audit.performance` job
+- Implemented for review. Migration 011 and `src/performance/recovery.ts` resume interrupted recovery, preserve terminal measurements, record one operator warning and request one versioned score from stored evidence. No new provider request or schedule. See `docs/AUDIT_SCORE.md` section 2.
+
 ## RL-067 Detect bot/challenge/interstitial pages during audit crawl
 - implemented: deterministic detector `challenge-detector/v1` (`src/audit/challenge-detection.ts`), terminal run status `blocked` + `blocked_at` (migration 009), homepage challenge stops the crawl after one request, secondary challenge pages excluded and never followed, operational findings `challenge_page_detected` / `challenge_page_suspected` (`audit-rules/v4`, `audit-crawler/v4`), `audit-score/v2` (blocked run = Performance only, always `insufficient_evidence`; ordinary sites score exactly as under v1), minimal "Audit blocked" panel on the prospect page. Rules and limitations: `docs/AUDIT_RULES.md` §7, `docs/AUDIT_SCORE.md` §5.6. Detection only: no solving, no evasion, no automatic retry.
 - validated 2026-09-19: migration 009 deployed through the CLI flow; one live audit of a real 15-page trade site that had previously been challenged completed normally under `audit-crawler/v4` with no detection at any confidence and an `audit-score/v2` result whose crawl-derived categories equal its earlier `audit-score/v1` row; the blocked path is covered by the mocked-fetch job tests (`tests/audit/audit-job.test.ts`). No audit was repeated to provoke a challenge. Follow-ups: RL-068, RL-069.
@@ -157,12 +162,11 @@ Critical security ticket.
 - known gap, seen live on 2026-09-19: a host's anti-bot layer answered the crawler with an HTTP 200 interstitial ("One moment, please...", 8 words, no links, sitemap unreachable). The crawler stored it as the homepage, the run completed with 1 page, and `audit-score/v1` correctly scored that evidence as `complete`, which misrepresents the site. PageSpeed, fetched by Google, measured the real page in the same run.
 - wanted: deterministic detection in the crawler (no LLM): known challenge titles/markers and vendor headers, a near-empty body with no links, a sitemap that stops answering, contradiction with an earlier run's page count. A detected challenge marks the run blocked/not evaluated with a safe reason instead of completing, produces no findings from the interstitial, and leaves the score `insufficient_evidence` or unwritten. No challenge solving or evasion; respect the host's decision and report it.
 
-## RL-068 Site-wide escalation and retry policy for challenged crawls (future reliability ticket, not started)
-- out of scope for RL-067 by decision: only the homepage can change a run to `blocked`. Ideas to evaluate later, each needing its own false-positive analysis: stop the crawl or mark it degraded when several consecutive or a large share of secondary pages are challenge documents (a WAF that engages mid-crawl); vendor response headers (`cf-mitigated`, `x-sucuri-*`), which need `SafeFetchResult` to expose a bounded header allow-list; a bounded, scheduled retry with backoff for blocked runs (today a retry is a new manual audit); comparing with an earlier run's page count.
+## RL-068 Site-wide escalation and retry policy for challenged crawls
+- Conservative stop implemented for review. Three consecutive high-confidence secondary challenges stop further crawling and mark coverage as partial. Only the homepage can block the whole audit. Automated retries and changes to headers or identity remain excluded.
 
-## RL-069 Detect challenge/interstitial responses served with HTTP 403/503 (future reliability ticket, not started)
-- current limitation (`docs/AUDIT_RULES.md` §7.4): RL-067 only inspects HTTP 2xx HTML. An anti-bot challenge returned with a non-200 status (commonly 403 or 503) ends the run as `failed` ("Homepage returned HTTP 403") on the homepage, or is stored as a failed page elsewhere, which reads as a site fault.
-- scope: detect anti-bot / challenge responses returned as non-200 statuses, and distinguish them from genuine origin or server failures where possible (the same challenge-only markers on the error body; a plain 403/503 without them stays a failure). A detected homepage challenge would end as `blocked`, not `failed`. Detection only, deterministic, no evasion. Not implemented in RL-067.
+## RL-069 Detect challenge/interstitial responses served with HTTP 403/503
+- Implemented for review in `audit-crawler/v5`. Only high-confidence, corroborated error HTML qualifies. Ordinary HTTP errors and non-HTML responses stay failures. See `docs/AUDIT_RULES.md`.
 
 **Milestone A:** `Find + Audit`.
 

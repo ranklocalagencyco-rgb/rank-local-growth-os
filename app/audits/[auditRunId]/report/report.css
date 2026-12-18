@@ -87,7 +87,7 @@ body:has(.audit-report) { background: #eef0ee; }
 .ar-strengths li { display: flex; gap: 10px; padding: 5px 0; font-size: 14px; }
 .ar-tick { color: var(--ar-accent); font-weight: 700; }
 
-.ar-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ar-table { min-width: 0; width: 100%; border-collapse: collapse; font-size: 14px; }
 .ar-table th, .ar-table td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--ar-line); font-weight: 400; }
 .ar-table thead th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ar-muted); font-weight: 600; }
 .ar-table tbody th { font-weight: 600; }
@@ -104,7 +104,7 @@ body:has(.audit-report) { background: #eef0ee; }
 .ar-roles li { display: flex; align-items: baseline; gap: 8px; border: 1px solid var(--ar-line); border-radius: 6px; padding: 8px 12px; font-size: 13.5px; }
 .ar-role-count { font-family: "Space Grotesk", system-ui, sans-serif; font-weight: 700; font-size: 18px; min-width: 22px; }
 
-.ar-strategies { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.ar-strategies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
 .ar-strategy { border: 1px solid var(--ar-line); border-radius: 8px; padding: 16px 18px; }
 .ar-strategy-head { display: flex; justify-content: space-between; align-items: baseline; }
 .ar-strategy h3 { margin: 0; font-size: 16px; }
@@ -122,7 +122,30 @@ body:has(.audit-report) { background: #eef0ee; }
 
 .ar-footer { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--ar-line); font-size: 12.5px; color: var(--ar-muted); display: grid; gap: 6px; }
 
-@media (max-width: 760px) {
+.ar-document { overflow-wrap: anywhere; }
+.ar-strategy, .ar-coverage, .ar-finding, .ar-breakdown { min-width: 0; }
+.ar-strategy-head, .ar-coverage-head { flex-wrap: wrap; gap: 4px 12px; }
+.ar-table th, .ar-table td, .ar-breakdown summary { overflow-wrap: normal; }
+.ar-table :is(.ar-band, .ar-state, .ar-status) { white-space: normal; }
+.ar-table:not(.ar-table-compact) td:last-child, .ar-breakdown td:last-child { overflow-wrap: anywhere; }
+.ar-table .ar-num { white-space: nowrap; }
+.ar-table thead th, .ar-table tbody th { overflow-wrap: normal; }
+
+@media screen and (max-width: 760px) {
+  .ar-breakdown details > summary { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; }
+  .ar-breakdown details > summary span { grid-column: 2; }
+  .ar-table, .ar-table tbody { display: block; }
+  .ar-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ar-table tbody tr { display: grid; grid-template-columns: 1fr auto; border-bottom: 1px solid var(--ar-line); padding: 8px 0; gap: 4px 12px; }
+  .ar-table tbody th, .ar-table tbody td { border: 0; padding: 0; }
+  .ar-table tbody th, .ar-table:not(.ar-table-compact) td:last-child, .ar-breakdown td:last-child { grid-column: 1 / -1; }
+  .ar-table:not(.ar-table-compact) td:nth-child(2) { grid-column: 1 / -1; }
+  .ar-table .ar-num { font-weight: 600; }
+  .ar-breakdown .ar-num::before { content: "Points "; font-weight: 400; }
+  .ar-strategy .ar-num::before, .ar-field .ar-num::before { content: "Measured "; font-weight: 400; }
+  .ar-overall-value { white-space: normal; }
+  .ar-finding-head { flex-wrap: wrap; gap: 6px; }
+  .ar-table th, .ar-table td { padding-right: 6px; }
   .ar-document { padding: 28px 20px; }
   .ar-header-main { flex-direction: column; align-items: flex-start; }
   .ar-overall { text-align: left; }
@@ -146,7 +169,7 @@ body:has(.audit-report) { background: #eef0ee; }
   .audit-report h1, .audit-report h2, .audit-report h3, .audit-report h4, .ar-lead { break-after: avoid; page-break-after: avoid; }
   .ar-table thead { display: table-header-group; }
   .ar-categories { grid-template-columns: repeat(3, 1fr); }
-  .ar-strategies { grid-template-columns: repeat(2, 1fr); }
+  .ar-strategies { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* The breakdown prints as an appendix on its own page (the print button opens it; see print-button.tsx). */
   .ar-breakdown { break-before: page; page-break-before: always; border-top: 0; margin-top: 0; padding-top: 0; }
   .ar-breakdown details > summary::before { content: none; }

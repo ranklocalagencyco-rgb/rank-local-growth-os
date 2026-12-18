@@ -87,6 +87,8 @@ export async function processJobs(options: ProcessJobsOptions): Promise<ProcessJ
   const startedAt = Date.now();
   const summary: ProcessJobsSummary = { claimed: 0, completed: 0, continued: 0, failed: 0, deadLettered: 0, errors: [] };
 
+  if (timeBudgetMs < 2_000) return summary;
+
   const jobs = await claimJobs(client, workerId, limit);
   summary.claimed = jobs.length;
 

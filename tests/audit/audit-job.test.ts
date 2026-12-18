@@ -141,7 +141,7 @@ describe("website audit job", () => {
     expect(codes).not.toContain("site:no_localbusiness_schema");
     expect(codes).not.toContain("site:no_contact_page_detected");
     expect(store.findings.every((finding) => finding.ruleVersion === "audit-rules/v4")).toBe(true);
-    expect(store.pages.every((page) => page.evidence_json.evidenceVersion === 3 && page.evidence_json.crawlerVersion === "audit-crawler/v4")).toBe(true);
+    expect(store.pages.every((page) => page.evidence_json.evidenceVersion === 3 && page.evidence_json.crawlerVersion === "audit-crawler/v5")).toBe(true);
     expect(store.activity).toEqual(["audit.completed"]);
     expect(store.events).toEqual([`audit.completed:${runId}`]);
   });
@@ -416,6 +416,71 @@ describe("website audit job", () => {
     expect(store.run.pages_attempted).toBe(store.pages.length);
     expect(store.run.pages_succeeded + store.run.pages_failed).toBe(store.pages.length);
     expect(store.run.crawl_state_json).toMatchObject({ visited: expect.arrayContaining(["example.co.uk/"]) });
+  });
+
+  it.each([403, 503])("distinguishes marked HTTP %i from ordinary failure and never follows challenge content", async (status) => {
+    const root = "https://example.co.uk/";
+    const blocked = new MemoryAuditStore();
+    const fetch = site({ [root]: { status, body: cloudflareChallenge } });
+    await runWebsiteAudit({ auditRunId: runId, prospectId }, context(), deps(blocked, fetch));
+    await runWebsiteAudit({ auditRunId: runId, prospectId }, context(), deps(blocked, fetch));
+    expect(fetch.calls).toEqual([root]);
+    expect(blocked.run).toMatchObject({ status: "blocked", pages_succeeded: 0, pages_failed: 1 });
+    expect(blocked.pages[0]).toMatchObject({ http_status: status, title: null, word_count: 0, evidence_json: { links: [], challenge: { confidence: "high", title: null } } });
+    expect(blocked.findings.map((row) => row.code)).toEqual(["challenge_page_detected"]);
+    for (const page of [
+      { body: html("Access denied", '<a href="/private">Missing</a>') },
+      { body: "<title>Just a moment</title>" },
+      { body: cloudflareChallenge, headers: { "content-type": "text/plain" } },
+    ]) {
+      const ordinary = new MemoryAuditStore();
+      const get = site({ [root]: { ...page, status } });
+      await expect(runWebsiteAudit({ auditRunId: runId, prospectId }, context(), deps(ordinary, get))).rejects.toThrow("Homepage returned HTTP " + status);
+      expect(get.calls).toEqual([root]);
+      expect(ordinary.run.status).toBe("failed");
+      expect(ordinary.findings).toEqual([]);
+      expect(ordinary.jobs).toEqual([]);
+    }
+  });
+
+  it("stops after three consecutive challenged secondary pages across a deadline yield, retaining the valid homepage", async () => {
+    const store = new MemoryAuditStore();
+    const root = "https://example.co.uk/";
+    const routes: Record<string, Route> = { [root]: { body: html("Home", ["a", "b", "c", "d"].map((name) => `<a href="/${name}">${name}</a>`).join("")) } };
+    for (const name of ["a", "b", "c", "d"]) routes[root + name] = { status: 503, body: cloudflareChallenge };
+    const fetch = site(routes);
+    const first = context();
+    const insert = store.insertPage.bind(store);
+    store.insertPage = async (row) => {
+      const result = await insert(row);
+      if (store.pages.length === 3) first.deadline = Date.now();
+      return result;
+    };
+    expect(await runWebsiteAudit({ auditRunId: runId, prospectId }, first, deps(store, fetch))).toMatchObject({ status: "continue" });
+    expect(store.run.crawl_state_json).toMatchObject({ consecutiveChallenges: 2 });
+    await runWebsiteAudit({ auditRunId: runId, prospectId }, context(), deps(store, fetch));
+    expect(store.run).toMatchObject({ status: "completed", pages_attempted: 4, pages_succeeded: 1, site_summary_json: { crawlScope: { stoppedForChallenges: true, frontierRemaining: 1 } } });
+    expect(store.findings.filter((row) => row.code === "challenge_page_detected")).toHaveLength(3);
+    expect(fetch.calls).not.toContain(root + "d");
+    const before = fetch.calls.length;
+    await runWebsiteAudit({ auditRunId: runId, prospectId }, context(), deps(store, fetch));
+    expect(fetch.calls).toHaveLength(before);
+  });
+
+  it("leaves plain 403 and 503 secondary pages as failures and resets a non-consecutive challenge streak", async () => {
+    const root = "https://example.co.uk/";
+    const store = new MemoryAuditStore();
+    const routes: Record<string, Route> = { [root]: { body: html("Home", ["a", "b", "c", "d", "e"].map((name) => `<a href="/${name}">${name}</a>`).join("")) } };
+    for (const name of ["a", "c", "e"]) routes[root + name] = { status: 403, body: cloudflareChallenge };
+    routes[root + "b"] = { status: 403, body: html("Denied", '<a href="/secret">hidden</a>') };
+    routes[root + "d"] = { status: 503, body: html("Maintenance", "") };
+    const fetch = site(routes);
+    await runWebsiteAudit({ auditRunId: runId, prospectId }, context(), deps(store, fetch));
+    expect(store.run).toMatchObject({ status: "completed", pages_attempted: 6, pages_succeeded: 1 });
+    expect(store.findings.filter((row) => row.code === "challenge_page_detected")).toHaveLength(3);
+    expect(fetch.calls).not.toContain(root + "secret");
+    expect(store.pages.slice(1).every((page) => !page.title && !page.word_count)).toBe(true);
+    expect(store.run.site_summary_json.crawlScope).not.toHaveProperty("stoppedForChallenges");
   });
 
   // ---- RL-067: bot-challenge / interstitial documents ----

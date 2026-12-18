@@ -53,12 +53,26 @@ function providerFailureIsFatal(error: unknown): boolean {
 
 /** Runs the territory search for one campaign run, persisting a cursor after every page. */
 export async function runDiscovery(payload: DiscoveryRunPayload, context: Pick<JobContext, "deadline" | "job" | "logger">, deps: DiscoveryJobDependencies): Promise<JobOutcome> {
+  if (context.job.status === "dead_letter" || context.job.status === "completed") return { status: "completed" };
+  try {
+    return await runDiscoveryAttempt(payload, context, deps);
+  } catch (error) {
+    // Exhaustion can also occur during a local write. Close only the active
+    // run bound to this job. Never replace a completed or already failed result.
+    if (context.job.attempts >= context.job.max_attempts || error instanceof NonRetryableJobError) {
+      await deps.store.failActiveRun(payload.campaignRunId, payload.campaignId, context.job.id, (deps.now?.() ?? new Date()).toISOString());
+    }
+    throw error;
+  }
+}
+
+async function runDiscoveryAttempt(payload: DiscoveryRunPayload, context: Pick<JobContext, "deadline" | "job" | "logger">, deps: DiscoveryJobDependencies): Promise<JobOutcome> {
   const { store } = deps;
   const now = deps.now ?? (() => new Date());
   const workspaceId = context.job.workspace_id;
 
   const run = await store.getCampaignRun(workspaceId, payload.campaignRunId);
-  if (!run || run.campaign_id !== payload.campaignId) throw new NonRetryableJobError("Campaign run not found");
+  if (!run || run.campaign_id !== payload.campaignId || run.workspace_id !== workspaceId || (run.job_id && run.job_id !== context.job.id)) throw new NonRetryableJobError("Campaign run not found");
   if (run.status === "completed" || run.status === "failed") return { status: "completed" };
 
   const campaign = await store.getCampaign(workspaceId, payload.campaignId);
@@ -93,11 +107,21 @@ export async function runDiscovery(payload: DiscoveryRunPayload, context: Pick<J
   let unitsCompleted = run.search_units_completed;
   let requestCapReached = false;
 
+  const progress = () => ({ cursor, candidatesSeen, providerRequests, providerCostUsd, searchUnitsCompleted: unitsCompleted });
+  const stop = async (message: string): Promise<never> => {
+    await store.updateCampaignRun(run.id, { status: "failed", finishedAt: now().toISOString(), errorSummary: message, ...progress() });
+    throw new NonRetryableJobError(message);
+  };
+
+  if ((run.provider && run.provider !== provider.name) || (run.provider_mode && run.provider_mode !== provider.mode)
+    || (cursor.pendingTask && provider.name !== "dataforseo")) {
+    return stop("Discovery provider changed during the run. Review the original provider before starting another run.");
+  }
+  if (cursor.submissionPending) return stop("The provider submission could not be confirmed. Check usage before starting another run.");
+
   if (run.status === "queued") {
     await store.updateCampaignRun(run.id, { status: "running", startedAt: run.started_at ?? now().toISOString(), provider: provider.name, providerMode: provider.mode ?? null, searchUnitsTotal: units.length });
   }
-
-  const progress = () => ({ cursor, candidatesSeen, providerRequests, providerCostUsd, searchUnitsCompleted: unitsCompleted });
 
   while (!isCursorFinished(cursor, units.length) && candidatesSeen < candidateCap) {
     if (Date.now() > context.deadline - 3_000) {
@@ -106,56 +130,79 @@ export async function runDiscovery(payload: DiscoveryRunPayload, context: Pick<J
 
     const unit = units[cursor.unitIndex];
     const pendingTask = cursor.pendingTask ?? null;
-
-    // A queued provider task is already paid for, so retrieving it never counts against the request cap.
-    if (!pendingTask && providerRequests >= maxRequests) {
-      requestCapReached = true;
-      break;
-    }
-    if (pendingTask && now().getTime() - new Date(pendingTask.postedAt).getTime() > taskTimeoutMs) {
-      const message = `Provider task ${pendingTask.taskRef} for ${unit.category} in ${unit.location} did not complete within ${Math.round(taskTimeoutMs / 60_000)} minutes.`;
-      await store.updateCampaignRun(run.id, { status: "failed", finishedAt: now().toISOString(), errorSummary: message, ...progress() });
-      throw new NonRetryableJobError(message);
+    let staged = cursor.stagedPage;
+    if (cursor.pageExpired || (staged && staged.expiresAtMs <= now().getTime())) {
+      cursor = { ...cursor, stagedPage: undefined, pageExpired: true };
+      return stop("The temporary discovery page expired. Check usage before starting another run.");
     }
 
-    let page;
-    try {
-      page = await provider.searchCandidates({ category: unit.category, location: unit.location, countryCode: campaign.country_code, pageToken: cursor.pageToken, pendingTaskRef: pendingTask?.taskRef ?? null });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Discovery provider request failed";
-      if (providerFailureIsFatal(error)) {
-        await store.updateCampaignRun(run.id, { status: "failed", finishedAt: now().toISOString(), errorSummary: message, ...progress() });
-        throw new NonRetryableJobError(message);
+    let known: Awaited<ReturnType<DiscoveryStore["findKnownCandidates"]>>;
+    if (!staged) {
+      if (pendingTask) {
+        const age = now().getTime() - Date.parse(pendingTask.postedAt);
+        if (!Number.isFinite(age) || age < 0 || age > taskTimeoutMs) {
+          return stop(`Provider task ${pendingTask.taskRef} for ${unit.category} in ${unit.location} did not complete within ${Math.round(taskTimeoutMs / 60_000)} minutes.`);
+        }
+      } else {
+        if (providerRequests >= maxRequests) {
+          requestCapReached = true;
+          break;
+        }
+        // Both adapters issue one billable call per new search. Reserve it before
+        // submission, even on timeout. Retrieving an existing task remains free.
+        providerRequests += 1;
+        cursor = { ...cursor, submissionPending: true };
+        await store.updateCampaignRun(run.id, progress());
       }
-      await store.updateCampaignRun(run.id, { errorSummary: `Retrying after provider error: ${message}`, ...progress() });
-      throw error;
-    }
-    providerRequests += page.requestCount;
-    if (typeof page.costUsd === "number" && page.costUsd > 0) providerCostUsd += page.costUsd;
 
-    if (page.pending) {
-      // Standard/priority queue: the search is posted and charged now; the result is retrieved on a later invocation.
-      cursor = { ...cursor, pendingTask: { taskRef: page.pending.taskRef, postedAt: pendingTask?.postedAt ?? now().toISOString(), polls: pendingTask ? pendingTask.polls + 1 : 0 } };
+      let page;
+      try {
+        page = await provider.searchCandidates({ category: unit.category, location: unit.location, countryCode: campaign.country_code, pageToken: cursor.pageToken, pendingTaskRef: pendingTask?.taskRef ?? null });
+      } catch (error) {
+        if (providerFailureIsFatal(error)) return stop(error instanceof Error ? error.message : "Discovery provider request failed");
+        if (!pendingTask) return stop("The provider submission could not be confirmed. Check usage before starting another run.");
+        if (context.job.attempts >= context.job.max_attempts) return stop("The provider result could not be retrieved. Check usage before starting another run.");
+        throw error; // A failed read of an already paid task can be retried.
+      }
+      if (typeof page.costUsd === "number" && page.costUsd > 0) providerCostUsd += page.costUsd;
+      cursor = { unitIndex: cursor.unitIndex, pageToken: cursor.pageToken, pagesFetched: cursor.pagesFetched };
+      if (page.pending) {
+        cursor.pendingTask = { taskRef: page.pending.taskRef, postedAt: pendingTask?.postedAt ?? now().toISOString(), polls: pendingTask ? pendingTask.polls + 1 : 0 };
+        await store.updateCampaignRun(run.id, { ...progress(), errorSummary: null });
+        context.logger.info("discovery.pending", { unit, polls: cursor.pendingTask.polls, retryAfterSeconds: page.pending.retryAfterSeconds, providerRequests, costUsd: page.costUsd ?? null });
+        return { status: "continue", delaySeconds: Math.max(1, Math.floor(page.pending.retryAfterSeconds)) };
+      }
+
+      const { unique } = dedupeCandidates(page.candidates);
+      known = await store.findKnownCandidates(campaign.id, unique.map(candidateDedupeKey));
+      const observed = now();
+      const freshKeys = unique.map(candidateDedupeKey).filter((key) => !known.has(key)).slice(0, candidateCap - candidatesSeen);
+      staged = { candidates: unique, freshKeys, nextPageToken: page.nextPageToken, observedAt: observed.toISOString(), expiresAtMs: Date.parse(expiresAt(observed, deps.config.discoveryCandidateTtlHours)) };
+      cursor.stagedPage = staged;
       await store.updateCampaignRun(run.id, { ...progress(), errorSummary: null });
-      context.logger.info("discovery.pending", { unit, taskRef: page.pending.taskRef, polls: cursor.pendingTask?.polls ?? 0, retryAfterSeconds: page.pending.retryAfterSeconds, providerRequests, costUsd: page.costUsd ?? null });
-      return { status: "continue", delaySeconds: Math.max(1, Math.floor(page.pending.retryAfterSeconds)) };
+    } else {
+      known = await store.findKnownCandidates(campaign.id, staged.candidates.map(candidateDedupeKey));
     }
 
-    const { unique } = dedupeCandidates(page.candidates);
-    const keys = unique.map((candidate) => candidateDedupeKey(candidate));
-    const known = await store.findKnownCandidates(campaign.id, keys);
+    // A crash after insertion can leave rows without jobs or events. Reconstruct
+    // this page's new rows only, excluding prior pages and separate repeat runs.
+    const unique = staged.candidates;
     const { fresh, known: seenAgain } = partitionAgainstKnown(unique, new Set(known.keys()));
-
-    const remainingCapacity = Math.max(candidateCap - candidatesSeen, 0);
-    const toInsert = fresh.slice(0, remainingCapacity);
-    const observed = now();
+    const newKeys = new Set(staged.freshKeys);
+    const toInsert = fresh.filter((candidate) => newKeys.has(candidateDedupeKey(candidate)));
+    const replayed = seenAgain.flatMap((candidate) => {
+      const key = candidateDedupeKey(candidate);
+      const row = known.get(key);
+      return newKeys.has(key) && row?.campaign_run_id === run.id ? [{ id: row.id, provider: candidate.provider }] : [];
+    });
+    const expiry = new Date(staged.expiresAtMs).toISOString();
     const inserted = toInsert.length
-      ? await store.insertCandidates(toInsert.map((input) => ({ workspaceId, campaignId: campaign.id, campaignRunId: run.id, input, sourceQuery: unit, expiresAt: expiresAt(observed, deps.config.discoveryCandidateTtlHours) })))
+      ? await store.insertCandidates(toInsert.map((input) => ({ workspaceId, campaignId: campaign.id, campaignRunId: run.id, input, sourceQuery: unit, expiresAt: expiry })))
       : [];
-    candidatesSeen += inserted.length;
+    candidatesSeen += inserted.length + replayed.length;
 
     if (seenAgain.length) {
-      await store.touchCandidates(seenAgain.map((candidate) => known.get(candidateDedupeKey(candidate))!.id), run.id, observed.toISOString());
+      await store.touchCandidates(seenAgain.map((candidate) => known.get(candidateDedupeKey(candidate))!.id), run.id, staged.observedAt);
     }
 
     // Every new (or still-pending) candidate gets its own idempotent resolution job.
@@ -166,7 +213,7 @@ export async function runDiscovery(payload: DiscoveryRunPayload, context: Pick<J
     for (const candidateId of pendingIds) {
       await store.enqueue({ workspaceId, type: CANDIDATE_RESOLVE_JOB, idempotencyKey: resolveJobIdempotencyKey(candidateId), payload: { candidateId, campaignId: campaign.id }, traceId: context.job.trace_id });
     }
-    for (const row of inserted) {
+    for (const row of [...inserted, ...replayed]) {
       await store.recordDomainEvent({ workspaceId, aggregateType: "discovery_candidate", aggregateId: row.id, eventType: "candidate.discovered", payload: { campaignId: campaign.id, campaignRunId: run.id, provider: row.provider }, idempotencyKey: `candidate.discovered:${row.id}` });
     }
 
@@ -181,12 +228,12 @@ export async function runDiscovery(payload: DiscoveryRunPayload, context: Pick<J
     });
     if (observations.length) await store.recordRankObservations(observations);
 
-    const advanced = advanceCursor(cursor, page.nextPageToken, maxPages);
+    const advanced = advanceCursor(cursor, staged.nextPageToken, maxPages);
     cursor = advanced.cursor;
     if (advanced.unitCompleted) unitsCompleted += 1;
 
     await store.updateCampaignRun(run.id, { ...progress(), errorSummary: null });
-    context.logger.info("discovery.page", { unit, inserted: inserted.length, seenAgain: seenAgain.length, ranked: observations.length, candidatesSeen, providerRequests: page.requestCount, costUsd: page.costUsd ?? null });
+    context.logger.info("discovery.page", { unit, inserted: inserted.length, seenAgain: seenAgain.length, ranked: observations.length, candidatesSeen, providerRequests, providerCostUsd });
   }
 
   const unfinished = !isCursorFinished(cursor, units.length);
@@ -252,12 +299,20 @@ export async function resolveCandidate(payload: CandidateResolvePayload, context
       await store.updateCandidate(candidate.id, { status: "failed", resolutionStatus: "failed", resolutionNotes: { reason: error instanceof Error ? error.message : "provider_unavailable" } });
       throw new NonRetryableJobError(error instanceof Error ? error.message : "Discovery provider unavailable");
     }
+    if (provider.name !== candidate.provider) {
+      await store.updateCandidate(candidate.id, { status: "failed", resolutionStatus: "failed", resolutionNotes: { reason: "provider_mismatch" } });
+      throw new NonRetryableJobError("Candidate provider differs from the configured provider.");
+    }
     try {
       return await provider.getReferenceDetails(candidate.provider_ref);
     } catch (error) {
       if (providerFailureIsFatal(error)) {
         await store.updateCandidate(candidate.id, { status: "failed", resolutionStatus: "failed", resolutionNotes: { reason: error instanceof Error ? error.message : "provider_error" } });
         throw new NonRetryableJobError(error instanceof Error ? error.message : "Discovery provider request failed");
+      }
+      if (context.job.attempts >= context.job.max_attempts) {
+        await store.updateCandidate(candidate.id, { status: "failed", resolutionStatus: "failed", resolutionNotes: { reason: "provider_unavailable" } });
+        throw new NonRetryableJobError("Candidate details could not be retrieved.");
       }
       await store.updateCandidate(candidate.id, { status: "new" });
       throw error;

@@ -4,7 +4,7 @@ import type { WebsiteState } from "@/db/types";
 import { getCampaignDetail } from "@/data/discovery";
 import { discoveryProviderAttribution, getDiscoveryProviderReadiness } from "@/discovery/providers/registry";
 import { campaignStatusLabel, formatDate } from "@/domain/crm";
-import { candidateHintLabel, countByResolution, discoveryModeLabel, discoveryProviderLabel, formatProviderCost, rankObservationLabel, resolutionStatusLabel, resolutionTone, summariseDiscoveryStatus, websiteStateLabel, websiteStateTone } from "@/domain/discovery";
+import { candidateHintLabel, countByResolution, discoveryIssue, discoveryModeLabel, discoveryProviderLabel, formatProviderCost, rankObservationLabel, resolutionStatusLabel, resolutionTone, summariseDiscoveryStatus, websiteStateLabel, websiteStateTone } from "@/domain/discovery";
 import { requireOwner } from "@/auth/session";
 import { runDiscoveryAction } from "./actions";
 
@@ -77,7 +77,7 @@ export default async function CampaignDetailPage({ params, searchParams }: Campa
           <p>{status.phase === "never_run" ? "Run discovery to search for businesses matching this campaign." : status.phase === "failed" ? "The last run failed before any candidates were stored. Fix the error above and run again." : "The run is in progress. Candidates appear here as each search page completes."}</p>
         </div>
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Discovery results. Scroll horizontally for all columns.">
           <table>
             <thead><tr><th>Business</th><th>Category</th><th>Location</th><th>Website state</th><th>Rank</th><th>Source</th><th>Resolution</th></tr></thead>
             <tbody>
@@ -91,6 +91,7 @@ export default async function CampaignDetailPage({ params, searchParams }: Campa
                   <tr key={candidate.id}>
                     <td>
                       {prospect ? <Link className="primary-link" href={`/prospects/${prospect.id}`}>{prospect.display_name}</Link> : <strong>{candidate.candidate_name ?? (candidate.content_purged_at ? "Provider content expired" : "Name unavailable")}</strong>}
+                      <div className="candidate-mobile-state">{resolutionStatusLabel(candidate.resolution_status)}{displayedState ? ` · ${websiteStateLabel(displayedState)}` : ""}</div>
                       <div className="muted">{prospect?.website_url ?? prospect?.canonical_domain ?? notes.websiteUrl ?? candidateHintLabel(candidate.candidate_website_state)}</div>
                     </td>
                     <td>{candidate.candidate_category ?? "—"}</td>
@@ -129,7 +130,7 @@ export default async function CampaignDetailPage({ params, searchParams }: Campa
                     <td>{run.search_units_completed} / {run.search_units_total} units</td>
                     <td>{run.candidates_seen}</td>
                     <td>{run.provider_requests}{formatProviderCost(run.provider_cost_usd) ? <div className="muted">{formatProviderCost(run.provider_cost_usd)}</div> : null}</td>
-                    <td className="muted">{run.error_summary ?? job?.last_error ?? (run.finished_at ? `Finished ${formatDateTime(run.finished_at)}` : "—")}</td>
+                    <td className="muted">{discoveryIssue(run, job) ?? (run.finished_at ? `Finished ${formatDateTime(run.finished_at)}` : "—")}</td>
                   </tr>
                 );
               })}

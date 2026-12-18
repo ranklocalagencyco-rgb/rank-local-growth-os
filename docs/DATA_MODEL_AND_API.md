@@ -229,12 +229,16 @@ Provider content subject to short-lived storage restrictions should expire/purge
 ```text
 provider            dataforseo | google_places
 provider_mode       standard | priority | live (DataForSEO execution mode), null for Google
-provider_requests   billable provider requests made by the run (free task retrievals excluded)
+provider_requests   reserved search submissions, including uncertain outcomes (free retrievals and enrichment excluded)
 provider_cost_usd   sum of provider-reported task cost
 cursor_json         { unitIndex, pageToken, pagesFetched, pendingTask?: { taskRef, postedAt, polls } }
 ```
 
 `pendingTask` holds a queued DataForSEO task (standard/priority mode) between job invocations; it is cleared once the result is retrieved.
+
+Migration 011 keeps normalised discovery pages in `cursor_json.stagedPage` until local inserts, resolution jobs, events, ranking and the cursor advance are complete. The checkpoint records which keys were fresh before insertion. Only matching original `campaign_run_id` rows count on replay. A new run may add ranking observations for known candidates without counting them as new. A persisted `submissionPending` with no confirmed result requires review. Never repeat the possibly paid search automatically. A permanent local write failure closes the linked active run if the database is available. Review its partial rows and checkpoint before a new run.
+
+The existing service-only `purge_expired_discovery_content()` now clears expired staged pages and marks them `pageExpired`. It also removes expired candidate category, website hint, URL in resolution notes and other temporary fields, including leftovers from earlier purges. Candidate references, resolution outcomes and separate rank observations survive. The function returns the number of candidate rows purged. Its effects require a batch or explicit invocation.
 
 ## local_rank_observations
 
@@ -316,7 +320,9 @@ website_audit_scores               insert-only, one row per (audit run, scoring 
   unique (audit_run_id, scoring_version)
 ```
 
-Events: `audit.performance_completed`, `audit.scored`. Job types: `audit.performance` (key `audit.performance:<runId>`) and `audit.score` (key `audit.score:<runId>:<scoringVersion>`).
+Migration 011 adds service-only `pending_performance_recoveries(p_scoring_version, p_limit)`. It returns workspace and job IDs for matching performance dead letters on completed or blocked runs without the versioned score or score job. Selection rotates every 30 seconds. The default is three records and the upper bound is ten. Browser roles have no execute permission. The existing batch uses the service role. It starts no new schedule.
+
+Events: `audit.performance_completed`, `audit.scored`. The deterministic `audit.performance_recovered` activity records interruption once per run. Job types: `audit.performance` (key `audit.performance:<runId>`) and `audit.score` (key `audit.score:<runId>:<scoringVersion>`).
 
 ---
 

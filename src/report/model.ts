@@ -1,3 +1,4 @@
+import { CONTACT_DETAIL, evidencePath, evidenceTitle, evidenceUrl } from "@/domain/audit-evidence";
 import { readChallengeEvidence } from "@/audit/challenge-detection";
 import { AUDIT_CRAWLER_VERSION } from "@/audit/extract";
 import { AUDIT_RULES_VERSION, CHALLENGE_FINDING_CODES, type SiteSummary } from "@/audit/findings";
@@ -90,11 +91,9 @@ export function versionGeneration(version: string | null | undefined): number | 
 const plural = (count: number, singular: string, pluralForm = `${singular}s`) => `${count} ${count === 1 ? singular : pluralForm}`;
 const formatPoints = (value: number) => String(Math.round(value * 100) / 100);
 
-/** An email address, a phone-length run of digits or a UK postcode. Such a value is never printed, whichever evidence key holds it. */
-const CONTACT_DETAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}|(?:\+?\d[\s().-]*){9,}|\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i;
-
 function evidenceValue(key: string, value: unknown): string | null {
   if (key === "reason") return notEvaluatedReasonText(value);
+  if (typeof value === "string" && /^https?:\/\//i.test(value)) return evidenceUrl(value);
   if (typeof value === "string") return value.length > 0 && value.length <= 120 && !CONTACT_DETAIL.test(value) ? value : null;
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : null;
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -160,11 +159,16 @@ function buildCategories(score: WebsiteAuditScore | null, breakdown: ScoreBreakd
   });
 }
 
-function findingEvidence(row: WebsiteAuditFinding, shared: boolean): EvidenceItem[] {
+export function findingEvidence(row: WebsiteAuditFinding, shared = false): EvidenceItem[] {
   const json = (row.evidence_json ?? {}) as Record<string, unknown>;
   return Object.keys(FINDING_EVIDENCE_LABELS).flatMap((key) => {
+    if (key === "pagesCrawled" && json.pagesCrawled === json.pagesEvaluated) return [];
     if (!(key in json) || (shared && PER_PAGE_EVIDENCE_KEYS.has(key))) return [];
-    const text = evidenceValue(key, json[key]);
+    const value = json[key];
+    if (key === "missingFields" && (!Array.isArray(value) || !value.every((item) => typeof item === "string" && /^[A-Za-z][A-Za-z ]{0,40}$/.test(item)))) return [];
+    if (key === "metaRobots" && (typeof value !== "string" || !/^[a-z0-9,: _-]{1,100}$/i.test(value))) return [];
+    if (!["missingFields", "metaRobots", "discoveredFrom"].includes(key) && typeof value !== "number") return [];
+    const text = key === "discoveredFrom" ? evidencePath(value) : evidenceValue(key, value);
     return text === null ? [] : [{ label: FINDING_EVIDENCE_LABELS[key], value: text }];
   });
 }
@@ -180,7 +184,7 @@ function buildFindings(rows: WebsiteAuditFinding[]): ReportFinding[] {
     const text = clientFindingText(code);
     const severity = SEVERITY_ORDER.find((level) => members.some((member) => member.severity === level)) ?? "info";
     const scope = members.some((member) => member.scope === "site") ? "site" : "page";
-    const paths = scope === "site" ? [] : [...new Set(members.map((member) => { const json = (member.evidence_json ?? {}) as { path?: unknown; url?: unknown }; return typeof json.path === "string" && json.path ? json.path : typeof json.url === "string" ? json.url : null; }).filter((path): path is string => Boolean(path)))].sort();
+    const paths = scope === "site" ? [] : [...new Set(members.map((member) => { const json = (member.evidence_json ?? {}) as { path?: unknown; url?: unknown }; return evidencePath(json.path ?? json.url); }).filter((path): path is string => Boolean(path)))].sort();
     return { code, title: text.title, explanation: text.explanation, severity, severityLabel: SEVERITY_LABELS[severity], category: text.category, categoryLabel: CATEGORY_LABELS[text.category], scope, affectedCount: scope === "site" ? 0 : members.length, affectedPaths: paths.slice(0, 5), morePaths: Math.max(0, paths.length - 5), evidence: findingEvidence(members[0], members.length > 1) };
   });
   // Severity, then site-wide before page-level, then how many pages, then the code: a total order, so the list never reshuffles.
@@ -250,9 +254,13 @@ function buildStructure(run: WebsiteAuditRun, summary: Partial<SiteSummary>, pag
     ? "The audit stopped at the homepage, so the website's pages were not evaluated."
     : !scope
       ? "Crawl scope was not recorded for this audit."
-      : scope.frontierRemaining > 0
+      : scope.stoppedForChallenges
+        ? "The crawler stopped after three consecutive verification challenges. Only the pages it could evaluate are included."
+        : scope.frontierRemaining > 0
         ? `The crawl stopped at its ${scope.pageCap}-page limit with ${plural(scope.frontierRemaining, "discovered page")} not evaluated. This report does not cover the whole website.`
-        : `Every page the crawler discovered was evaluated (limit: ${scope.pageCap} pages).`;
+        : challenged > 0 || evaluated.length < pages.length
+          ? "The crawl finished with some pages unavailable. Only evaluated pages are included."
+          : `Every page the crawler discovered was evaluated (limit: ${scope.pageCap} pages).`;
   const sitemapLabel = blocked ? "Not evaluated" : typeof summary.sitemapReachable !== "boolean" ? "Not recorded" : summary.sitemapReachable ? `Found, ${plural(summary.sitemapUrlsSameSite ?? 0, "URL")} listed` : "Not found";
   return { roles, pagesEvaluated: evaluated.length, pagesAttempted: run.pages_attempted, pagesNotLoaded: Math.max(0, pages.length - evaluated.length - challenged), pageCap: scope?.pageCap ?? null, sitemapLabel, scopeSentence };
 }
@@ -265,7 +273,12 @@ function buildPerformance(observations: WebsitePerformanceObservation[]): AuditR
     const measured = rows.find((observation) => observation.status === "succeeded");
     if (measured) return { strategy, label, status: "measured", score: measured.performance_score, metrics: labMetrics(measured), note: null };
     const failed = rows.find((observation) => observation.status === "failed");
-    if (failed) return { strategy, label, status: "failed", score: null, metrics: [], note: `Not measured: the performance provider could not analyse this page (${failed.error_code ?? "unknown error"}).` };
+    if (failed) {
+      const code = failed.error_code;
+      if (code === "performance_job_exhausted") return { strategy, label, status: "failed", score: null, metrics: [], note: "Not measured. Collection was interrupted before a result was saved." };
+      const reason = code && ["provider_error", "target_unanalyzable", "timeout", "unavailable"].includes(code) ? ` (${code})` : "";
+      return { strategy, label, status: "failed", score: null, metrics: [], note: `Not measured: the performance provider could not analyse this page${reason}.` };
+    }
     if (rows.length > 0) return { strategy, label, status: "pending", score: null, metrics: [], note: "Measurement has not finished yet." };
     return { strategy, label, status: "not_collected", score: null, metrics: [], note: "Not measured for this audit." };
   });
@@ -324,7 +337,7 @@ export function buildAuditReport(data: AuditReportData): AuditReportModel {
 
   const challenge = isBlocked ? readChallengeEvidence(summary.challenge) : null;
   const findings = isBlocked ? [] : buildFindings(data.findings);
-  const excluded = (summary.challengePages ?? []).map((page) => page.path);
+  const excluded = (summary.challengePages ?? []).flatMap((page) => evidencePath(page.path) ?? []);
   const suspected = data.findings.filter((finding) => finding.code === "challenge_page_suspected").length;
   const crawlNotes = isBlocked ? [] : [
     ...(excluded.length > 0 ? [`${plural(excluded.length, "page")} answered with a browser-verification page and ${excluded.length === 1 ? "was" : "were"} not evaluated: ${excluded.slice(0, 5).join(", ")}${excluded.length > 5 ? ` and ${excluded.length - 5} more` : ""}.`] : []),
@@ -355,8 +368,8 @@ export function buildAuditReport(data: AuditReportData): AuditReportModel {
       text: STATE_TEXT.blocked,
       detail: STATE_TEXT.blockedDetail,
       kindLabel: challenge?.kind ? CHALLENGE_KIND_TEXT[challenge.kind] ?? "Challenge page" : "Challenge page",
-      url: challenge?.url || run.website_url,
-      pageTitle: challenge?.title ?? null,
+      url: evidenceUrl(challenge?.url || run.website_url),
+      pageTitle: evidenceTitle(challenge?.title),
       httpStatusLabel: challenge?.httpStatus ? `HTTP ${challenge.httpStatus}` : "HTTP status not recorded",
       signals: challenge?.signals ?? [],
       detectedAtLabel: formatReportDate(challenge?.detectedAt || run.blocked_at, true),

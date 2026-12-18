@@ -1,4 +1,5 @@
 import type { Campaign } from "@/db/types";
+import type { DiscoveryCandidateInput } from "@/discovery/provider";
 
 export type SearchUnit = { category: string; location: string };
 
@@ -16,6 +17,17 @@ export type DiscoveryCursor = {
   pagesFetched: number;
   /** Set while the current unit's page is waiting on a queued provider task. */
   pendingTask?: PendingSearchTask | null;
+  /** Persist before a billable call. An unknown submission outcome requires review. */
+  submissionPending?: true;
+  pageExpired?: true;
+  /** Temporary normalised data only. Removed on advance or by the candidate retention sweep. */
+  stagedPage?: {
+    candidates: DiscoveryCandidateInput[];
+    freshKeys: string[];
+    nextPageToken: string | null;
+    observedAt: string;
+    expiresAtMs: number;
+  };
 };
 
 export const INITIAL_CURSOR: DiscoveryCursor = { unitIndex: 0, pageToken: null, pagesFetched: 0 };
@@ -55,6 +67,17 @@ export function parseCursor(value: unknown): DiscoveryCursor {
   const cursor: DiscoveryCursor = { unitIndex, pageToken, pagesFetched };
   const pending = parsePendingTask(record.pendingTask);
   if (pending) cursor.pendingTask = pending;
+  if (record.pendingTask != null && !pending) cursor.pageExpired = true;
+  if (record.submissionPending === true) cursor.submissionPending = true;
+  if (record.pageExpired === true) cursor.pageExpired = true;
+  if (record.stagedPage != null) {
+    const page = record.stagedPage as NonNullable<DiscoveryCursor["stagedPage"]>;
+    if (Number.isFinite(page.expiresAtMs) && Number.isFinite(Date.parse(page.observedAt))
+      && Array.isArray(page.candidates) && Array.isArray(page.freshKeys)
+      && (typeof page.nextPageToken === "string" || page.nextPageToken === null)) {
+      cursor.stagedPage = page;
+    } else cursor.pageExpired = true;
+  }
   return cursor;
 }
 

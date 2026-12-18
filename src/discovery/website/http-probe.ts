@@ -152,6 +152,7 @@ export async function probeWebsite(inputUrl: string, options: HttpProbeOptions =
       continue;
     }
 
+    if (status === 408 || status === 429) return { ok: false, url: inputUrl, reason: status === 408 ? "timeout" : "rate_limited", statusCode: status };
     if (status === 404 || status === 410) return { ok: false, url: inputUrl, reason: "not_found", statusCode: status };
     if (status >= 500) return { ok: false, url: inputUrl, reason: "server_error", statusCode: status };
     if (status >= 200 && status < 500) return { ok: true, url: inputUrl, finalUrl: current.toString(), statusCode: status };

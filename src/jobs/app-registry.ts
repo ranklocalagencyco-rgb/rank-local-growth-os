@@ -10,6 +10,8 @@ import { registerDiscoveryJobs } from "@/discovery/jobs";
 import { getDiscoveryProvider } from "@/discovery/providers/registry";
 import { JobRegistry, processJobs, type ProcessJobsSummary } from "@/jobs/processor";
 import type { DbClient } from "@/jobs/queue";
+import { createLogger, createTraceId } from "@/logging/logger";
+import { recoverPerformanceBatch } from "@/performance/recovery";
 import { registerPerformanceJobs } from "@/performance/jobs";
 import { getPerformanceProvider } from "@/performance/providers/registry";
 
@@ -35,9 +37,14 @@ export async function runJobBatch(options: { workerId: string; limit?: number; t
   const client = getSupabaseAdminClient();
   if (!client) return null;
 
+  // Dead letters are never returned by claim_jobs. Close their measurements before leasing more work.
+  const started = Date.now();
+  const recovery = await recoverPerformanceBatch(client).catch(() => ({ failed: 1 }));
+  if (recovery.failed) createLogger().log("warn", "audit.performance_recovery_pending", createTraceId());
   const purge = await client.rpc("purge_expired_discovery_content", {});
   const purgedCandidates = purge.error ? 0 : purge.data ?? 0;
 
-  const summary = await processJobs({ client, registry: (workspaceId) => createAppJobRegistry(client, workspaceId), workerId: options.workerId, limit: options.limit, timeBudgetMs: options.timeBudgetMs });
+  const summary = await processJobs({ client, registry: (workspaceId) => createAppJobRegistry(client, workspaceId), workerId: options.workerId, limit: options.limit, timeBudgetMs: Math.max(0, (options.timeBudgetMs ?? 45_000) - (Date.now() - started)) });
+  if (recovery.failed) summary.errors.push({ jobId: "batch", type: "audit.performance", message: "Some measurement recovery remains pending." });
   return { ...summary, purgedCandidates };
 }

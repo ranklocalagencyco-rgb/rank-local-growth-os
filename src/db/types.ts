@@ -447,6 +447,10 @@ export type Database = {
 				Args: { p_user_id: string; p_workspace_id: string; p_session_id: string };
 				Returns: boolean;
 			};
+			pending_performance_recoveries: {
+				Args: { p_scoring_version: string; p_limit?: number };
+				Returns: { workspace_id: string; job_id: string }[];
+			};
 			claim_jobs: {
 				Args: { p_worker_id: string; p_limit?: number; p_stale_after?: string };
 				Returns: JobRow[];

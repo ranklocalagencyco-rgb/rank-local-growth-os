@@ -4,7 +4,7 @@ import type { WebsiteState } from "@/db/types";
 // Official-website verifier (RL-036). Deterministic rule engine over typed signals.
 // A business is never labelled "verified no website" from a single weak signal.
 
-export const WEBSITE_VERIFIER_VERSION = "v1";
+export const WEBSITE_VERIFIER_VERSION = "v2";
 
 export type WebsiteSignalSource = "discovery_provider" | "http_probe" | "search_engine" | "operator";
 

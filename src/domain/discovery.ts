@@ -126,22 +126,32 @@ export type DiscoveryStatusSummary = {
   detail: string | null;
 };
 
+export function discoveryIssue(run: CampaignRun, job: JobRow | null): string | null {
+  if (run.status === "completed") {
+    const cap = /^Stopped at the (provider request|candidate) cap \((\d+)\) before all search units were exhausted\.$/.exec(run.error_summary ?? "");
+    return cap ? `Stopped at the ${cap[1]} cap (${cap[2]}) before all search units were exhausted.` : null;
+  }
+  if (run.status === "failed") return "Discovery stopped. Check the provider settings and usage before starting another run.";
+  if (job?.status === "dead_letter") return "Discovery stopped. Ask an operator to review the unfinished run.";
+  if (job?.status === "failed") return "A retry is pending. No action is needed.";
+  return null;
+}
+
 export function summariseDiscoveryStatus(run: CampaignRun | null, job: JobRow | null): DiscoveryStatusSummary {
   if (!run) return { phase: "never_run", headline: "Not run yet", detail: "Run discovery to search the configured categories and locations." };
 
-  if (run.status === "failed") return { phase: "failed", headline: "Failed", detail: run.error_summary ?? job?.last_error ?? "The discovery job failed." };
+  if (run.status === "failed" || (run.status !== "completed" && job?.status === "dead_letter")) return { phase: "failed", headline: "Failed", detail: discoveryIssue(run, job) };
 
   if (run.status === "completed") {
-    return { phase: "completed", headline: "Completed", detail: run.error_summary ?? `${run.search_units_completed} of ${run.search_units_total} search units searched.` };
+    return { phase: "completed", headline: "Completed", detail: discoveryIssue(run, job) ?? `${run.search_units_completed} of ${run.search_units_total} search units searched.` };
   }
 
   if (run.status === "running") {
-    const jobNote = job?.status === "failed" ? ` Last attempt failed and will retry: ${job.last_error ?? "unknown error"}.` : "";
+    const jobNote = job?.status === "failed" ? " A retry is pending." : "";
     return { phase: "running", headline: "Running", detail: `${run.search_units_completed} of ${run.search_units_total} search units searched, ${run.candidates_seen} candidates so far.${jobNote}` };
   }
 
-  if (job?.status === "dead_letter") return { phase: "failed", headline: "Failed", detail: job.last_error ?? "The discovery job could not be started." };
-  if (job?.status === "failed") return { phase: "queued", headline: "Queued (retrying)", detail: job.last_error ?? "The last attempt failed; the job will retry." };
+  if (job?.status === "failed") return { phase: "queued", headline: "Queued (retrying)", detail: discoveryIssue(run, job) };
   return { phase: "queued", headline: "Queued", detail: "Waiting for a worker to pick up the job. Start the worker with npm run worker or trigger POST /api/jobs/run." };
 }
 

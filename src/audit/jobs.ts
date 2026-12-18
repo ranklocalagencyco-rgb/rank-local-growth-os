@@ -42,6 +42,8 @@ export function isAuditEligible(prospect: Pick<AuditProspect, "website_state" | 
   return prospect.website_state === "verified_website" && typeof prospect.website_url === "string" && prospect.website_url.length > 0;
 }
 
+// One isolated secondary challenge never changes site-wide status.
+const SECONDARY_CHALLENGE_LIMIT = 3;
 const TRANSIENT_REASONS = new Set<SafeFetchReason>(["timeout", "network_error", "dns_error"]);
 
 /** Error class for homepage failures that retrying may fix. */
@@ -143,8 +145,12 @@ export async function runWebsiteAudit(payload: WebsiteAuditPayload, context: Pic
           else counters.failed += 1;
           if (outcome.evidence) enqueueFrontier(state, outcome.evidence.internalLinks.map((url) => ({ url, via: "link" as const, from: entry.url })));
         }
+        state.consecutiveChallenges = outcome.challengeExcluded ? state.consecutiveChallenges + 1 : 0;
+        // Persist the stop with this page so a restart finalises from stored rows.
+        if (state.consecutiveChallenges >= SECONDARY_CHALLENGE_LIMIT) state.phase = "finalize";
         context.logger.info("audit.page", { auditRunId: run.id, url: entry.url, status: result.status, reason: result.reason, challenge: outcome.challenge ? outcome.challenge.confidence : null, attempted: counters.attempted, frontier: state.frontier.length });
         await persist();
+        if (state.phase === "finalize") break;
       }
       state.phase = "finalize";
       await persist();
@@ -153,7 +159,9 @@ export async function runWebsiteAudit(payload: WebsiteAuditPayload, context: Pic
     // Finalise from stored rows so a retry recomputes exactly the same findings.
     const pages = await store.listPages(run.id);
     // crawlScope records how the crawl ended, so the score can tell "no such page" from "stopped at the page cap" (docs/AUDIT_SCORE.md).
-    const summary = { ...summariseSite(state, pages), crawlScope: { pageCap: deps.config.auditMaxPages, frontierRemaining: state.frontier.length } };
+    const summary = { ...summariseSite(state, pages), crawlScope: { pageCap: deps.config.auditMaxPages, frontierRemaining: state.frontier.length,
+      ...(state.consecutiveChallenges >= SECONDARY_CHALLENGE_LIMIT ? { stoppedForChallenges: true } : {}),
+    } };
     const graph = buildLinkGraph(pages);
     const findings: FindingInput[] = [...pages.flatMap((page) => pageFindings(page, pageRuleContext(graph, page))), ...crossPageFindings(pages, summary), ...siteFindings(summary, pages)];
     const rows: AuditFindingInsert[] = findings.map((finding) => ({ workspaceId, auditRunId: run.id, prospectId: run.prospect_id, pageId: finding.pageId, scope: finding.scope, code: finding.code, severity: finding.severity, evidence: finding.evidence, ruleVersion: AUDIT_RULES_VERSION }));
@@ -178,7 +186,10 @@ async function startCrawl(run: WebsiteAuditRun, state: CrawlState, fetcher: Safe
     if (result.reason && TRANSIENT_REASONS.has(result.reason)) return { kind: "transient", message: `homepage ${result.reason}` };
     return { kind: "fail", message: `Homepage could not be fetched safely (${result.reason ?? "unknown"}).` };
   }
-  if (result.status === null || result.status >= 400) return { kind: "fail", message: `Homepage returned HTTP ${result.status ?? "unknown"}.` };
+  const errorPage = result.status === 403 || result.status === 503;
+  if (result.status === null || (result.status >= 400 && !(errorPage && result.isHtml && result.body !== null))) {
+    return { kind: "fail", message: `Homepage returned HTTP ${result.status ?? "unknown"}.` };
+  }
   if (!result.isHtml || result.body === null) return { kind: "fail", message: `Homepage is not an HTML document (${result.contentType ?? "unknown content type"}).` };
 
   const siteDomain = siteDomainOf(result.finalUrl) ?? siteDomainOf(run.website_url);
@@ -195,6 +206,7 @@ async function startCrawl(run: WebsiteAuditRun, state: CrawlState, fetcher: Safe
 
   const workspaceId = context.job.workspace_id;
   const outcome = buildPageOutcome({ workspaceId, runId: run.id, prospectId: run.prospect_id, entry: { url: result.finalUrl ?? run.website_url, via: "homepage", from: null }, result, state, fetchedAt: now().toISOString() });
+  if (errorPage && !outcome.challengeExcluded) return { kind: "fail", message: `Homepage returned HTTP ${result.status}.` };
   counters.attempted += 1;
   if (outcome.page) {
     await deps.store.insertPage(outcome.page);

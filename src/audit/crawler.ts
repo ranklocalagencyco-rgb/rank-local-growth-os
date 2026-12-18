@@ -31,6 +31,8 @@ export type CrawlState = {
   visited: string[];
   finalKeys: string[];
   duplicateRedirects: number;
+  /** Persist across deadline yields so a different invocation cannot restart a challenged crawl. */
+  consecutiveChallenges: number;
   auxRequests: number;
   summary: Partial<SiteSummary>;
   /** Page key → anchors and menu parent as seen on the homepage. Lets later pages be classified with inbound context. */
@@ -38,7 +40,7 @@ export type CrawlState = {
 };
 
 export function initialCrawlState(): CrawlState {
-  return { phase: "start", siteDomain: null, frontier: [], visited: [], finalKeys: [], duplicateRedirects: 0, auxRequests: 0, summary: {}, linkContext: {} };
+  return { phase: "start", siteDomain: null, frontier: [], visited: [], finalKeys: [], duplicateRedirects: 0, consecutiveChallenges: 0, auxRequests: 0, summary: {}, linkContext: {} };
 }
 
 function parseLinkContext(value: unknown): Record<string, InboundLinkContext> {
@@ -63,6 +65,7 @@ export function parseCrawlState(value: unknown): CrawlState {
     visited: Array.isArray(record.visited) ? record.visited.filter((key): key is string => typeof key === "string") : [],
     finalKeys: Array.isArray(record.finalKeys) ? record.finalKeys.filter((key): key is string => typeof key === "string") : [],
     duplicateRedirects: typeof record.duplicateRedirects === "number" ? record.duplicateRedirects : 0,
+    consecutiveChallenges: Number.isSafeInteger(record.consecutiveChallenges) ? Math.max(0, record.consecutiveChallenges ?? 0) : 0,
     auxRequests: typeof record.auxRequests === "number" ? record.auxRequests : 0,
     summary: record.summary && typeof record.summary === "object" ? record.summary : {},
     linkContext: parseLinkContext(record.linkContext),
@@ -135,13 +138,16 @@ export function buildPageOutcome(input: { workspaceId: string; runId: string; pr
 
   const path = finalNormalized?.path ?? requestedNormalized?.path ?? null;
   const html = result.ok && result.isHtml && result.body !== null && result.status !== null && result.status >= 200 && result.status < 300;
-  const extracted = html && state.siteDomain ? extractPageEvidence(result.body as string, result.finalUrl as string, state.siteDomain) : null;
+  // Error HTML is inspected solely to classify an access challenge. Never promote it to site evidence.
+  const errorHtml = result.ok && result.isHtml && result.body !== null && (result.status === 403 || result.status === 503);
+  const extracted = (html || errorHtml) && state.siteDomain ? extractPageEvidence(result.body as string, result.finalUrl ?? entry.url, state.siteDomain) : null;
   const detection = extracted ? detectChallengePage({ html: result.body as string, title: extracted.title, wordCount: extracted.wordCount, internalLinkCount: extracted.internalLinkCount, h1Count: extracted.h1Count }) : null;
-  const challenge: ChallengeEvidence | null = extracted && detection?.detected
-    ? { ...detection, url: result.finalUrl ?? entry.url, httpStatus: result.status, title: extracted.title?.slice(0, 200) ?? null, wordCount: extracted.wordCount, internalLinkCount: extracted.internalLinkCount, h1Count: extracted.h1Count, detectedAt: input.fetchedAt }
+  const corroborated = detection?.confidence === "high" && detection.signals.some((code) => code.startsWith("marker:") || code.startsWith("text:"));
+  const challenge: ChallengeEvidence | null = extracted && detection?.detected && (html || corroborated)
+    ? { ...detection, url: result.finalUrl ?? entry.url, httpStatus: result.status, title: html ? extracted.title?.slice(0, 200) ?? null : null, wordCount: extracted.wordCount, internalLinkCount: extracted.internalLinkCount, h1Count: extracted.h1Count, detectedAt: input.fetchedAt }
     : null;
   const challengeExcluded = isBlockingChallenge(challenge);
-  const evidence = challengeExcluded ? null : extracted;
+  const evidence = html && !challengeExcluded ? extracted : null;
   const inbound = (requestedNormalized && state.linkContext[requestedNormalized.key]) ?? (finalNormalized && state.linkContext[finalNormalized.key]) ?? null;
   const classification = evidence
     ? classifyPage({ path, via: entry.via, title: evidence.title, h1Text: evidence.h1Text, breadcrumbNames: evidence.breadcrumbNames, schemaTypes: evidence.schemaTypes, inbound })

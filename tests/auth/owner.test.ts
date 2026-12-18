@@ -8,6 +8,8 @@ import { createCampaign, createProspect } from "@/data/crm-writes";
 import { getCampaignDetail, getCandidateCounts } from "@/data/discovery";
 import { requestDiscoveryRun } from "@/discovery/run";
 import { requestPerformanceAndScore, requestWebsiteAudit } from "@/audit/run";
+import { AUDIT_SCORE_VERSION } from "@/audit/score/rules";
+import { performanceJobIdempotencyKey, scoreJobIdempotencyKey } from "@/audit/follow-up";
 import { safeReturnPath } from "@/domain/workspaces";
 import HomePage from "../../app/page";
 import CampaignsPage from "../../app/campaigns/page";
@@ -242,6 +244,42 @@ describe("every business entry point", () => {
     rows.prospects = [];
     expect(await getAuditReportData(run)).toEqual({ status: "not_found" });
     expect(writes).toEqual([]);
+  });
+
+  it("rejects stale score and retry submissions without falling back to a previous completed audit", async () => {
+    rows.website_audit_runs.unshift({ id: id(50), workspace_id: a, prospect_id: prospect, status: "failed" });
+    await expect(runPerformanceAndScoreAction(form({ prospectId: prospect, auditRunId: run }))).rejects.toThrow("error=");
+    await expect(requestPerformanceAndScore(prospect)).rejects.toThrow("no completed website audit");
+    await expect(runWebsiteAuditAction(form({ prospectId: prospect, retryOf: run }))).rejects.toThrow("error=");
+    await expect(requestWebsiteAudit(prospect, foreign)).rejects.toThrow("newer audit");
+    expect(writes).toEqual([]);
+  });
+
+  it("queues a fresh audit for an eligible failure but rejects a second request while active", async () => {
+    rows.website_audit_runs[0].status = "failed";
+    await expect(runWebsiteAuditAction(form({ prospectId: prospect, retryOf: run }))).rejects.toThrow("notice=");
+    expect(writes.filter(({ table }) => table === "jobs")).toHaveLength(1);
+    rows.website_audit_runs[0].status = "running";
+    await expect(requestWebsiteAudit(prospect, run)).rejects.toThrow("not eligible");
+    await expect(requestWebsiteAudit(prospect)).rejects.toThrow("already queued");
+    expect(writes.filter(({ table }) => table === "jobs")).toHaveLength(1);
+  });
+
+  it("does not resubmit active or finished provider work and reads only this prospect's follow-up jobs", async () => {
+    const payload = { auditRunId: run, prospectId: prospect };
+    const job = { id: id(51), workspace_id: a, type: "audit.performance", status: "failed", payload, idempotency_key: performanceJobIdempotencyKey(run) };
+    rows.jobs = [{ ...job, workspace_id: b }, { ...job, payload: { ...payload, prospectId: foreign } }, job];
+    expect((await getProspectAuditDetail(prospect)).performanceJob).toEqual(job);
+    await expect(requestPerformanceAndScore(prospect, run)).rejects.toThrow("in progress");
+    expect(writes).toEqual([]);
+    job.status = "completed";
+    vi.stubEnv("PERFORMANCE_PROVIDER", "pagespeed");
+    await requestPerformanceAndScore(prospect, run);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].row).toMatchObject({ type: "audit.score", workspace_id: a, payload, idempotency_key: scoreJobIdempotencyKey(run, AUDIT_SCORE_VERSION) });
+    rows.jobs.push({ ...writes[0].row, status: "queued" });
+    await expect(requestPerformanceAndScore(prospect, run)).rejects.toThrow("Scoring in progress");
+    expect(writes).toHaveLength(1);
   });
 
   it("uses the verified owner and workspace for creates, requests, events and queued jobs", async () => {

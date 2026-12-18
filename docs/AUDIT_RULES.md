@@ -1,6 +1,6 @@
 # Website audit: evidence and rules catalogue
 
-Versions in force: crawler `audit-crawler/v4` (`src/audit/extract.ts`), rules `audit-rules/v4` (`src/audit/findings.ts`), challenge detector `challenge-detector/v1` (`src/audit/challenge-detection.ts`). v4 of the crawler and rules adds only bot-challenge handling (§7); page evidence is still `evidenceVersion` 3 and every v3 rule is unchanged. Both are stamped on every `website_audit_runs` row; every finding row carries `rule_version`. Rows written by older versions stay readable: every v3 field is optional and every v3 rule checks `evidence_json.evidenceVersion >= 3` before it can fire, so re-finalising an old run never emits new codes.
+Versions in force: crawler `audit-crawler/v5` (`src/audit/extract.ts`), rules `audit-rules/v4` (`src/audit/findings.ts`), challenge detector `challenge-detector/v1` (`src/audit/challenge-detection.ts`). Crawler v5 extends challenge handling. The v4 rules introduced challenge findings (§7); page evidence is still `evidenceVersion` 3 and every v3 rule is unchanged. Both are stamped on every `website_audit_runs` row; every finding row carries `rule_version`. Rows written by older versions stay readable: every v3 field is optional and every v3 rule checks `evidence_json.evidenceVersion >= 3` before it can fire, so re-finalising an old run never emits new codes.
 
 Everything in this document is deterministic: HTML is parsed with cheerio, values are matched with fixed regular expressions and thresholds, and no LLM is involved anywhere in the fetch, parse or rules path (`ai/rules/no-llm-in-crawler.md`).
 
@@ -134,7 +134,7 @@ Heuristic signals (rules 2–5) are only read inside the structural gate. Conseq
 
 **Homepage, high confidence.** The page row is stored (HTTP facts + `evidence_json.challenge`; no content columns). The job does **not** request robots.txt or a sitemap and builds no frontier, so the host receives exactly one request. `crawl_state_json.phase = "blocked"` is persisted before finalising, so a retry after a crash finishes from the stored row without another request. The run gets status `blocked`, `blocked_at`, the blocked summary (§3) and exactly one finding, `challenge_page_detected`; `error_summary` stays null. Activity and domain event `audit.blocked` are recorded once. The job completes, so the queue never retries. The usual follow-up (`audit.performance`, then `audit.score`) is enqueued exactly once: PageSpeed is fetched by Google, not by our crawler, and its evidence stands on its own ([`AUDIT_SCORE.md`](AUDIT_SCORE.md) §5.6).
 
-**Any other page, high confidence.** The row is stored as provenance and counted in `pages_failed`; `isHtmlSuccess` is false for it, so the summary, link graph, NAP/schema aggregation, every finding rule and every score ratio ignore it; its links are never enqueued. The crawl continues over the remaining frontier and the run completes normally, with `site_summary_json.challengePages` listing the excluded paths. Only the homepage can block a run in this version.
+**Any other page, high confidence.** Keep the HTTP evidence and record the exclusion in `site_summary_json.challengePages`. Never follow the page or include it in content findings. After three consecutive high-confidence secondary challenges, the crawler stops even across job yields and sets `crawlScope.stoppedForChallenges`. A normal, failed or lower-confidence response breaks the streak. Keep the successfully evaluated pages and distinguish partial coverage from the ordinary page cap. The run remains `completed`. Only a homepage challenge produces `blocked`.
 
 **Medium / low.** No change to crawling, evidence or status.
 
@@ -143,7 +143,7 @@ Heuristic signals (rules 2–5) are only read inside the structural gate. Conseq
 ### 7.4 Limitations
 
 - Marker and phrase lists are finite and English-only; an unknown vendor is caught only by rules 2–3. A challenge document larger than the gate with no known internal is not detected.
-- A challenge served with HTTP 403/503 is outside this rule: the homepage then fails the run ("Homepage returned HTTP 403") and other pages are failed pages, exactly as before. Tracked as RL-069.
+- On 403/503 HTML the crawler requires high confidence and a corroborating marker or verification phrase. A status or title alone is insufficient. Error HTML never supplies title, content or links for site analysis. Plain errors, non-HTML and all other error statuses stay failures.
 - Response headers (`cf-mitigated`, vendor cookies) are not available to the detector.
-- A host that challenges only some secondary pages yields a completed audit on the rest; site-wide escalation is tracked as RL-068.
+- Isolated or alternating secondary challenges are excluded individually. This policy does not infer a site-wide block from a percentage of challenged pages.
 - The SC Roofing fixture is a reconstruction from the facts that run stored (title, status, word, link and H1 counts), because HTML is never persisted.

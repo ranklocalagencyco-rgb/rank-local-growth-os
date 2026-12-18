@@ -75,7 +75,7 @@ export type SiteSummary = {
   internalRedirects?: { requestedUrl: string; finalUrl: string; linkedFrom: string[] }[];
   linksTruncatedOnAnyPage?: boolean;
   /** How the crawl ended: the page cap in force and the URLs still queued when it stopped. `frontierRemaining > 0` means absence of a page type is not proven. Absent on runs finalised before audit-score/v1. */
-  crawlScope?: { pageCap: number; frontierRemaining: number };
+  crawlScope?: { pageCap: number; frontierRemaining: number; stoppedForChallenges?: boolean };
   // ---- RL-067 (audit-crawler/v4) ----
   /** True only on a run whose homepage was a high-confidence challenge document (run status `blocked`). Then no other site fact in this summary was measured. */
   crawlBlocked?: boolean;

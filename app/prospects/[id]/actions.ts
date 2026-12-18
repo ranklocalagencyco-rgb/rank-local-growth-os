@@ -13,14 +13,16 @@ async function queue(formData: FormData, operation: "audit" | "score"): Promise<
   if (!isRecordId(id)) redirect("/prospects");
   const path = "/prospects/" + id;
   try {
-    if (operation === "audit") await requestWebsiteAudit(id);
-    else await requestPerformanceAndScore(id);
+    const submitted = formData.get(operation === "audit" ? "retryOf" : "auditRunId");
+    if (submitted !== null && !isRecordId(submitted)) throw new AuditRequestError("Refresh the prospect before continuing.");
+    if (operation === "audit") await requestWebsiteAudit(id, submitted ?? undefined);
+    else await requestPerformanceAndScore(id, submitted ?? undefined);
   } catch (error) {
     const message = error instanceof AuditRequestError ? error.message : "Unable to queue this request.";
     redirect(path + "?" + new URLSearchParams({ error: message }));
   }
   revalidatePath(path);
-  const notice = operation === "audit" ? "Website audit queued." : "Performance measurement and scoring queued.";
+  const notice = operation === "audit" ? "Website audit queued." : "Audit scoring requested.";
   redirect(path + "?" + new URLSearchParams({ notice }));
 }
 

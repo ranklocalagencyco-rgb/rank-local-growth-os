@@ -140,6 +140,9 @@ describe("HTTP probe safety", () => {
     expect(await probeWebsite("https://abroofing.co.uk", { fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 })), lookup })).toMatchObject({ ok: false, reason: "server_error" });
     expect(await probeWebsite("https://abroofing.co.uk", { fetchImpl: vi.fn<typeof fetch>().mockRejectedValue(new TypeError("fetch failed")), lookup })).toMatchObject({ ok: false, reason: "network_error" });
     expect(await probeWebsite("https://abroofing.co.uk", { fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 403 })), lookup })).toMatchObject({ ok: true, statusCode: 403 });
+    for (const status of [408, 429]) {
+      expect(await probeWebsite("https://abroofing.co.uk", { fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status })), lookup })).toMatchObject({ ok: false, reason: status === 408 ? "timeout" : "rate_limited", statusCode: status });
+    }
     expect(await probeWebsite("ftp://abroofing.co.uk", { fetchImpl: vi.fn<typeof fetch>(), lookup })).toMatchObject({ ok: false, reason: "unsupported_scheme" });
   });
 });

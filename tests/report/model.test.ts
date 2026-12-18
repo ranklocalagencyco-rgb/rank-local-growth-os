@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAuditReport, formatReportDate, isReportAvailable, versionGeneration } from "@/report/model";
+import { evidencePath } from "@/domain/audit-evidence";
+import { auditBlockedDetail, auditControl, auditStatusLabel, measurementControl, performanceObservationLabel } from "@/domain/audit";
+import type { JobRow } from "@/db/types";
+import { buildAuditReport, findingEvidence, formatReportDate, isReportAvailable, versionGeneration } from "@/report/model";
 import { clientRenderedShell, observation, shellPerformance, strongPerformance, strongTradesSite, weakPerformance, weakSite } from "../audit/score-fixtures";
 import { tradeSiteV2Run } from "./fixtures/trade-site-v2-run";
 import { blockedReportData, finding, reportData } from "./report-fixtures";
@@ -15,7 +18,7 @@ describe("report from the real audit-score/v2 run (sanitized)", () => {
     expect(model.header).toMatchObject({ businessName: "Example Roofing", domain: "example-roofing.co.uk", overallLabel: "83.88 / 100", overallValue: 83.88, statusLabel: "Complete", tone: "good", coverageLabel: "96%", auditDateLabel: "19 September 2026", versions: { crawler: "audit-crawler/v4", rules: "audit-rules/v4", scoring: "audit-score/v2" } });
     expect(model.coverage).toMatchObject({ percent: 96, sentence: "Every category was scored and enough of the audit was measured for the overall score to stand on its own." });
     expect(model.coverage.details).toEqual(["3 checks could not be evaluated and are excluded from the score; see the score breakdown."]);
-    expect(model.historicalNotice).toBeNull();
+    expect(model.historicalNotice?.versions).toEqual(["Crawler: audit-crawler/v4 (current: audit-crawler/v5)"]);
     expect(model.blocked).toBeNull();
   });
 
@@ -100,6 +103,19 @@ describe("report from the real audit-score/v2 run (sanitized)", () => {
     expect(model.localSeo.items.filter((item) => item.key.startsWith("nap_")).map((item) => item.stateLabel)).toEqual(["Found", "Found"]);
   });
 
+  it("keeps one measured sample and strips private details from paths and operator evidence", () => {
+    const row = finding("thin_page", "low", "page", { path: "/work?secret=private", wordCount: 0, threshold: 150, pagesCrawled: 3, pagesEvaluated: 3, discoveredFrom: "https://example.com/contact?token=private", metaRobots: "<script>", raw: "private" });
+    expect(evidencePath(row.evidence_json.path)).toBe("/work");
+    expect(evidencePath("/john%40example.com")).toBeNull();
+    expect(evidencePath("https://user:pass@example.com/private")).toBeNull();
+    expect(findingEvidence(row)).toEqual([
+      { label: "Visible words", value: "0" },
+      { label: "Configured limit", value: "150" },
+      { label: "Pages evaluated", value: "3" },
+      { label: "Linked from", value: "/contact" },
+    ]);
+  });
+
   it("privacy: a contact detail inside any evidence value is dropped, whichever key carries it", () => {
     const data = reportData(strongTradesSite(), strongPerformance(true), {}, { findings: [finding("page_noindex", "medium", "page", { path: "/x", metaRobots: "noindex", discoveredFrom: "mailto:office@example-roofing.co.uk" }), finding("localbusiness_schema_incomplete", "low", "site", { missingFields: ["telephone", "01632 960111"], pagesCrawled: 9 })] });
     const entries = buildAuditReport(data).keyFindings;
@@ -154,6 +170,14 @@ describe("score states", () => {
 describe("blocked audit", () => {
   const model = buildAuditReport(blockedReportData(strongPerformance(false)));
 
+  it("redacts challenge query strings, fragments, contact details and unsafe titles in both views", () => {
+    const data = blockedReportData(strongPerformance(false));
+    const challenge = data.run.site_summary_json.challenge as Record<string, unknown>;
+    data.run.site_summary_json.challenge = { ...challenge, url: "https://example.com/check?private=1#secret", title: "Email office@example.com" };
+    expect(buildAuditReport(data).blocked).toMatchObject({ url: "https://example.com/check", pageTitle: null });
+    expect(auditBlockedDetail(data.run)).toMatchObject({ url: "https://example.com/check", title: null });
+  });
+
   it("does not look like a completed audit", () => {
     expect(model).toMatchObject({ state: "blocked", contentEvaluated: false, header: { overallLabel: "Not scored", overallValue: null, statusLabel: "Audit blocked", tone: "warn", coverageLabel: "16%" }, coverage: { sentence: "There was not enough reliable evidence to produce an overall score." } });
     expect(model.blocked).toMatchObject({ headline: "Audit blocked", text: "The site returned a browser verification or challenge page, so content-based checks could not be evaluated reliably.", kindLabel: "Bot challenge / browser verification", url: "https://example-roofing.co.uk/", pageTitle: "One moment, please...", httpStatusLabel: "HTTP 200", signals: ["title:one_moment_please", "text:request_being_verified", "structure:tiny_document"], detectedAtLabel: "19 September 2026, 10:00 UTC" });
@@ -177,6 +201,24 @@ describe("blocked audit", () => {
 });
 
 describe("performance evidence", () => {
+  it("distinguishes infrastructure exhaustion from provider failure, without exposing raw errors", () => {
+    const failed = observation("mobile", { status: "failed", error_code: "performance_job_exhausted", error_summary: "private details" });
+    const data = reportData(strongTradesSite(), [failed]);
+    const model = buildAuditReport(data);
+    expect(model.performance.strategies[0].note).toBe("Not measured. Collection was interrupted before a result was saved.");
+    expect(JSON.stringify(performanceObservationLabel(failed))).not.toContain("private details");
+    const dead = { status: "dead_letter", last_error: "private details" } as JobRow;
+    const active = { ...data.run, status: "running" as const };
+    expect(auditStatusLabel(active, dead).headline).toBe("Failed");
+    expect(auditStatusLabel(active, dead).detail).not.toContain("private details");
+    expect(auditControl(active, dead)).toMatchObject({ label: "Retry audit", busy: false });
+    expect(auditControl(active, { ...dead, status: "failed" }).busy).toBe(true);
+    const measurement = measurementControl(dead, null, [failed, observation("desktop")]);
+    expect(measurement).toMatchObject({ label: "Finish score from stored evidence", disabled: false });
+    expect(measurement.warning).toContain("mobile");
+    expect(measurement.warning).not.toContain("desktop");
+  });
+
   it("unavailable: failed measurements are 'not measured', never zero", () => {
     const failed = [observation("mobile", { status: "failed", performance_score: null, error_code: "provider_error", lcp_ms: null, cls: null, tbt_ms: null, fcp_ms: null, speed_index_ms: null, tti_ms: null }), observation("desktop", { status: "failed", performance_score: null, error_code: "timeout", lcp_ms: null, cls: null, tbt_ms: null, fcp_ms: null, speed_index_ms: null, tti_ms: null })];
     const model = buildAuditReport(reportData(strongTradesSite(), failed));
@@ -246,6 +288,15 @@ describe("crawl scope and secondary challenge pages", () => {
     expect(model.structure.scopeSentence).toBe("The crawl stopped at its 15-page limit with 23 discovered pages not evaluated. This report does not cover the whole website.");
   });
 
+  it("distinguishes a partial challenge stop from a page cap or blocked homepage", () => {
+    const data = reportData(strongTradesSite(), strongPerformance(true));
+    data.run.site_summary_json.crawlScope = { pageCap: 15, frontierRemaining: 3, stoppedForChallenges: true };
+    const model = buildAuditReport(data);
+    expect(model.structure.scopeSentence).toMatch(/verification|challenge/i);
+    expect(model.structure.scopeSentence).not.toMatch(/page limit/);
+    expect(model.blocked).toBeNull();
+  });
+
   it("says so when the scope was never recorded", () => {
     expect(buildAuditReport(reportData(strongTradesSite(), strongPerformance(true), { frontierRemaining: null })).structure.scopeSentence).toBe("Crawl scope was not recorded for this audit.");
   });
@@ -262,7 +313,7 @@ describe("historical audit versions", () => {
     const current = reportData(strongTradesSite(), strongPerformance(true));
     const older = reportData(strongTradesSite(), strongPerformance(true), {}, { run: { crawler_version: "audit-crawler/v3", rules_version: "audit-rules/v3" }, score: { scoring_version: "audit-score/v1" } });
     const model = buildAuditReport(older);
-    expect(model.historicalNotice).toEqual({ text: "This report was produced using an earlier audit version. Some safeguards available in newer audits were not present for this run.", versions: ["Crawler: audit-crawler/v3 (current: audit-crawler/v4)", "Rules: audit-rules/v3 (current: audit-rules/v4)", "Scoring: audit-score/v1 (current: audit-score/v2)"] });
+    expect(model.historicalNotice).toEqual({ text: "This report was produced using an earlier audit version. Some safeguards available in newer audits were not present for this run.", versions: ["Crawler: audit-crawler/v3 (current: audit-crawler/v5)", "Rules: audit-rules/v3 (current: audit-rules/v4)", "Scoring: audit-score/v1 (current: audit-score/v2)"] });
     expect(model.state).toBe("complete");
     expect(model.blocked).toBeNull();
     expect(model.header.overallLabel).toBe(buildAuditReport(current).header.overallLabel);
