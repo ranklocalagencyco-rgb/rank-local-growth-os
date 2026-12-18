@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readOwnerAccess } from "@/auth/session";
 import { getAuditReportData } from "@/data/audit-report";
 import { getProspectAuditDetail } from "@/data/audit";
+import { getResearch, recordResearch } from "@/data/research";
 import { getQualification, getQualificationQueue, recordQualification } from "@/data/qualification";
 import { getCampaigns, getProspectDetail, getProspects } from "@/data/crm";
 import { createCampaign, createProspect } from "@/data/crm-writes";
@@ -21,7 +22,7 @@ import AuditReportPage from "../../app/audits/[auditRunId]/report/page";
 import { createCampaignAction } from "../../app/campaigns/actions";
 import * as campaignActions from "../../app/campaigns/[id]/actions";
 import { createProspectAction } from "../../app/prospects/actions";
-import { calculateOpportunityAction, saveVerificationAction, suppressProspectAction, runPerformanceAndScoreAction, runWebsiteAuditAction } from "../../app/prospects/[id]/actions";
+import { approveResearchAction, generateResearchAction, rejectResearchAction, calculateOpportunityAction, saveVerificationAction, suppressProspectAction, runPerformanceAndScoreAction, runWebsiteAuditAction } from "../../app/prospects/[id]/actions";
 import { isCurrentOwnerSession, signIn, signOut } from "../../app/login/actions";
 
 const mock = vi.hoisted(() => ({
@@ -203,10 +204,10 @@ describe("every business entry point", () => {
     const data = form({ campaignId: campaign, prospectId: prospect, name: "Test", displayName: "Test" });
     expect((await readOwnerAccess()).status).toBe("owner");
     rpc.mockResolvedValue({ data: false, error: null });
-    for (const action of [createCampaignAction, campaignActions.runDiscoveryAction, createProspectAction, runWebsiteAuditAction, runPerformanceAndScoreAction, saveVerificationAction, calculateOpportunityAction, suppressProspectAction, createCampaign, createProspect]) {
+    for (const action of [createCampaignAction, campaignActions.runDiscoveryAction, createProspectAction, runWebsiteAuditAction, runPerformanceAndScoreAction, approveResearchAction, generateResearchAction, rejectResearchAction, saveVerificationAction, calculateOpportunityAction, suppressProspectAction, createCampaign, createProspect]) {
       await expect(action(data)).rejects.toThrow("redirect /login?reason=expired");
     }
-    for (const direct of [getCampaigns, getProspects, getQualificationQueue, () => getQualification(prospect), () => recordQualification("score", data), () => getCampaignDetail(campaign), () => getCandidateCounts([campaign]), () => getProspectDetail(prospect),
+    for (const direct of [() => getResearch(prospect), () => recordResearch("generate", data), getCampaigns, getProspects, getQualificationQueue, () => getQualification(prospect), () => recordQualification("score", data), () => getCampaignDetail(campaign), () => getCandidateCounts([campaign]), () => getProspectDetail(prospect),
       () => getProspectAuditDetail(prospect), () => getAuditReportData(run), () => requestDiscoveryRun(campaign), () => requestWebsiteAudit(prospect), () => requestPerformanceAndScore(prospect)]) {
       await expect(direct()).rejects.toThrow("redirect /login?reason=expired");
     }

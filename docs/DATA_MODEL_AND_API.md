@@ -611,6 +611,12 @@ metadata
 
 # 11. Research
 
+## Private draft review in migration 013
+
+`prospect_research_drafts` stores an immutable first-touch package linked by workspace, prospect and opportunity score. It includes input revision and canonical SHA-256 digest, actor, creation time, provider and model, research and prompt versions, research JSON with the selected offer and cited facts, plain subject and body, structured claims and validation state. The unique key is workspace, prospect, input revision and research version. `prospect_draft_reviews` records the draft, owner, time and final `approved_internal` or `rejected` decision, unique per workspace and prospect.
+
+Only the service role receives SELECT and INSERT on these RLS tables and execute on `research_snapshot` and `record_research`. Every operation checks the authenticated owner on the server. Mutations also recheck the active owner in SQL and share a transaction lock with qualification and suppression. See [private draft review](RESEARCH_DRAFTS.md) for the workflow. The logical entities below are longer-term designs. Migration 013 creates no outbound queue or mailbox.
+
 ## prospect_research
 
 ```text

@@ -195,14 +195,17 @@ Acceptance:
 ## RL-072a Client-facing website audit report
 - implemented: `/audits/[auditRunId]/report`, a server-rendered, printable report built only from stored evidence (run, pages, findings, performance observations, score breakdown) through a pure model (`src/report/model.ts`) and static label maps (`src/report/labels.ts`); score-state handling (complete / provisional / insufficient / pending), blocked-audit state, historical-version notice, A4 print stylesheet, "View client report" on the prospect page. No LLM, no recommendations, no migration, no public access. Spec: `docs/AUDIT_REPORT.md`.
 ## RL-073 Offer catalogue
+- The [internal research workflow](RESEARCH_DRAFTS.md) uses three versioned offer labels and fixed calls to action. An editable catalogue remains open.
 ## RL-074 Rank Local Brain schema
 ## RL-075 Brain editor
 ## RL-076 Retrieval service
 ## RL-077 AI gateway
+- The existing router now hashes nested JSON deterministically. Only the local mock selector is used for research. No provider integration.
 ## RL-078 Research synthesizer
 ## RL-079 Sales-angle selector
 ## RL-080 AI provenance logging
 ## RL-081 Research review UI
+- RL-078 to RL-081 implemented for private review. The current ranked prospect supplies a bounded observation, research, offer and dated evidence via migration 013.
 
 Acceptance:
 - top-opportunity list is rankable;
@@ -219,6 +222,7 @@ Acceptance:
 ## RL-093 Grounding validator
 ## RL-094 Unsupported-number validator
 ## RL-095 Draft approval queue
+- RL-091 to RL-094 implemented for simulated first-touch drafting. Fixed rendering and exact claim, number and provenance comparisons block unsupported copy. RL-095 supports one internal decision on the prospect. A separate queue and delivery approval remain outside this scope.
 ## RL-096 Draft editor
 ## RL-097 Regenerate-with-feedback action
 ## RL-098 Draft quality metrics

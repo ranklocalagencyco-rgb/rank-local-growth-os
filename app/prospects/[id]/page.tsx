@@ -5,6 +5,8 @@ import { evidencePath } from "@/domain/audit-evidence";
 import { findingEvidence, isReportAvailable } from "@/report/model";
 import { getProspectAuditDetail } from "@/data/audit";
 import { getQualification, QualificationUnavailable } from "@/data/qualification";
+import { getResearch } from "@/data/research";
+import { ResearchDraft } from "./research-draft";
 import { BusinessQualification } from "./qualification";
 import { getProspectDetail } from "@/data/crm";
 import { auditBlockedDetail, auditControl, auditStatusLabel, measurementControl, categoryScoreRows, fieldDataLabel, findingLabel, findingSummary, formatDurationMs, overallScoreLabel, pageRoleLabel, performanceObservationLabel, scoreStatusLabel, severityTone } from "@/domain/audit";
@@ -13,7 +15,7 @@ import { websiteStateLabel, websiteStateTone } from "@/domain/discovery";
 import { requireOwner } from "@/auth/session";
 import { runPerformanceAndScoreAction, runWebsiteAuditAction } from "./actions";
 
-type ProspectDetailPageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; error?: string; review?: string }> };
+type ProspectDetailPageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; error?: string; review?: string; draft?: string }> };
 
 export default async function ProspectDetailPage({ params, searchParams }: ProspectDetailPageProps) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
@@ -30,6 +32,7 @@ export default async function ProspectDetailPage({ params, searchParams }: Prosp
       throw error;
     }),
   ]);
+  const research = qualification?.assessment.saved ? await getResearch(prospect.id) : null;
   const suppressed = qualification?.assessment.reason === "suppressed";
   const auditStatus = auditStatusLabel(audit.latestRun, audit.latestJob);
   const auditBlocked = auditBlockedDetail(audit.latestRun);
@@ -46,6 +49,7 @@ export default async function ProspectDetailPage({ params, searchParams }: Prosp
     <div className="page-heading"><div><div className="eyebrow">Prospect record</div><h1>{prospect.display_name}</h1><p>{formatLocation(prospect)}{prospect.canonical_domain ? ` · ${prospect.canonical_domain}` : ""}</p></div><span className="status-pill">{prospectStatusLabel(prospect.status)}</span></div>
     <div className="detail-grid"><div className="detail-main"><section className="panel detail-card"><h2>Summary</h2><div className="field-grid"><div className="field"><label>Entity type</label><p>{prospect.entity_type.replace(/_/g, " ")}</p></div><div className="field"><label>Pipeline stage</label><p>{prospect.pipeline_stage}</p></div><div className="field"><label>Primary email</label><p>{prospect.primary_email || "Not recorded"}</p></div><div className="field"><label>Primary phone</label><p>{prospect.primary_phone || "Not recorded"}</p></div><div className="field"><label>Company number</label><p>{prospect.company_number || "Not recorded"}</p></div><div className="field"><label>Opportunity score</label><p>{qualification?.assessment.saved ? qualification.assessment.score?.total + "/100" : "Not ranked"}</p></div><div className="field"><label>Website state</label><p><span className={`status-pill tone-${websiteStateTone(prospect.website_state)}`}>{websiteStateLabel(prospect.website_state)}</span></p></div><div className="field"><label>Website URL</label><p>{prospect.website_url ? <a className="primary-link" href={prospect.website_url} rel="noreferrer noopener" target="_blank">{prospect.website_url}</a> : "Not recorded"}{prospect.website_verified_at ? <span className="muted"> · checked {formatDate(prospect.website_verified_at)}</span> : null}</p></div></div></section>
     <BusinessQualification row={qualification} review={query.review} />
+    <ResearchDraft row={research} prospectId={prospect.id} notice={query.draft} />
     <section className="panel detail-card"><h2>Activity</h2>{activity.length === 0 ? <p className="muted">No activity recorded yet.</p> : <div className="timeline">{activity.map((event) => <div className="timeline-item" key={event.id}><strong>{event.event_type === "audit.failed" ? "The website audit failed. Review the audit status." : event.summary}</strong><time>{event.event_type} · {formatDate(event.created_at)}</time></div>)}</div>}</section>
     <section className="panel detail-card">
       <div className="panel-header">

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { AuditRequestError, requestPerformanceAndScore, requestWebsiteAudit } from "@/audit/run";
 import { requireOwner } from "@/auth/session";
+import { recordResearch } from "@/data/research";
 import { recordQualification, type ReviewOperation } from "@/data/qualification";
 import { isRecordId } from "@/domain/workspaces";
 
@@ -56,4 +57,26 @@ export async function calculateOpportunityAction(form: FormData): Promise<never>
 
 export async function suppressProspectAction(form: FormData): Promise<never> {
   return review(form, "suppress");
+}
+
+async function research(form: FormData, operation: "generate" | "approve" | "reject"): Promise<never> {
+  await requireOwner("/prospects");
+  const id = form.get("prospectId");
+  if (!isRecordId(id)) redirect("/prospects");
+  const result = await recordResearch(operation, form);
+  const path = "/prospects/" + id;
+  revalidatePath(path);
+  redirect(path + (result === "saved" ? "" : "?draft=" + result) + "#research-draft");
+}
+
+export async function generateResearchAction(form: FormData): Promise<never> {
+  return research(form, "generate");
+}
+
+export async function approveResearchAction(form: FormData): Promise<never> {
+  return research(form, "approve");
+}
+
+export async function rejectResearchAction(form: FormData): Promise<never> {
+  return research(form, "reject");
 }

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export type ModelRequest = {
   workflow: string;
   input: unknown;
@@ -26,14 +28,24 @@ export class NoopModelRouter implements ModelRouter {
   }
 }
 
+// Canonicalise nested JSON at every level. A replacer key list would silently
+// discard any nested evidence field absent from the top-level object.
 export function stableInputHash(input: unknown): string {
-  const serialized = JSON.stringify(input, Object.keys(input ?? {}).sort());
-  let hash = 2166136261;
-
-  for (let index = 0; index < serialized.length; index += 1) {
-    hash ^= serialized.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
+  const ancestors = new Set<object>();
+  function canonical(value: unknown): string {
+    if (value === null || typeof value === "boolean" || typeof value === "string"
+      || (typeof value === "number" && Number.isFinite(value))) return JSON.stringify(value);
+    if (!value || typeof value !== "object" || ancestors.has(value)) throw new TypeError("Expected acyclic JSON");
+    ancestors.add(value);
+    try {
+      if (Array.isArray(value)) return "[" + Array.from(value, canonical).join(",") + "]";
+      const prototype = Object.getPrototypeOf(value);
+      if (prototype !== Object.prototype && prototype !== null) throw new TypeError("Expected a JSON object");
+      const row = value as Record<string, unknown>;
+      return "{" + Object.keys(row).sort().map((key) => JSON.stringify(key) + ":" + canonical(row[key])).join(",") + "}";
+    } finally {
+      ancestors.delete(value);
+    }
   }
-
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return createHash("sha256").update(canonical(input)).digest("hex");
 }

@@ -170,3 +170,17 @@ h1, h2, h3, .brand, .stat strong { font-family: 'Space Grotesk', system-ui, sans
 .review-score dl { padding: 0; }
 .review-score dd { margin: 6px 0 16px; }
 .review-score small { font-size: 13px; }
+
+/* Internal research. Plain text and proof must stay readable within the prospect card. */
+#research-draft { scroll-margin-top: 20px; font-size: 15px; line-height: 1.55; }
+#research-draft .button { max-width: 100%; white-space: normal; }
+#research-draft input[type=hidden] { display: none; }
+#research-draft .button:not(.primary):is(:hover, :focus) { background: var(--red-soft); color: #8e3229; }
+.research-copy { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; margin: 18px 0; padding: 16px; }
+.research-copy [data-draft-body] { white-space: pre-wrap; }
+.research-proof { font-size: 14px; color: #394940; }
+.research-proof > div { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.research-proof ul { padding-left: 18px; margin: 8px 0 12px; }
+.research-proof li + li { margin-top: 8px; }
+.research-proof summary { color: var(--green); font-weight: 700; cursor: pointer; }
+.research-proof code { font-size: 13px; }

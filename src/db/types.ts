@@ -453,6 +453,44 @@ export type OpportunityScore = {
 	created_at: string;
 };
 
+export type ResearchDraft = {
+	id: string;
+	workspace_id: string;
+	prospect_id: string;
+	score_id: string;
+	input_revision: string;
+	input_hash: string;
+	provider: "local";
+	model: "mock-selector/v1";
+	research_version: string;
+	prompt_version: string;
+	research_json: Record<string, unknown>;
+	subject: string;
+	body_text: string;
+	claims_json: Record<string, unknown>[];
+	validation_status: "pass";
+	created_by: string;
+	created_at: string;
+};
+
+export type DraftReview = {
+	id: string;
+	workspace_id: string;
+	prospect_id: string;
+	draft_id: string;
+	decision: "approved_internal" | "rejected";
+	reviewed_by: string;
+	created_at: string;
+};
+
+type ResearchScope = {
+	p_workspace_id: string;
+	p_prospect_id: string;
+	p_freshness_days: number;
+	p_score_version: string;
+	p_research_version: string;
+};
+
 type TableDefinition<Row> = {
 	Row: Row;
 	Insert: Partial<Row>;
@@ -484,9 +522,19 @@ export type Database = {
 			suppressions: TableDefinition<Suppression>;
 			prospect_qualifications: TableDefinition<ProspectQualification>;
 			opportunity_scores: TableDefinition<OpportunityScore>;
+			prospect_research_drafts: TableDefinition<ResearchDraft>;
+			prospect_draft_reviews: TableDefinition<DraftReview>;
 		};
 		Views: Record<string, never>;
 		Functions: {
+			research_snapshot: {
+				Args: ResearchScope;
+				Returns: { snapshot: Record<string, unknown> }[];
+			};
+			record_research: {
+				Args: ResearchScope & { p_owner_id: string; p_revision: string; p_draft_id: string; p_operation: string; p_values: Record<string, unknown> };
+				Returns: string;
+			};
 			qualification_snapshot: {
 				Args: { p_workspace_id: string; p_prospect_id?: string; p_after?: string; p_freshness_days?: number; p_score_version?: string };
 				Returns: { snapshot: Record<string, unknown> }[];
