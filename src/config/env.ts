@@ -4,6 +4,7 @@ const runtimeConfigSchema = z.object({
   nodeEnv: z.enum(["development", "test", "production"]).default("development"),
   appEnv: z.enum(["local", "staging", "production"]).default("local"),
   qualificationFreshnessDays: z.coerce.number().int().min(1).max(365).default(90),
+  mailFixtures: z.enum(["off", "on"]).default("off"),
   sendMode: z.enum(["disabled", "sandbox", "live"]).default("disabled"),
   supabaseUrl: z.string().url().optional(),
   supabasePublishableKey: z.string().min(1).optional(),
@@ -58,6 +59,7 @@ export function parseRuntimeConfig(environment: NodeJS.ProcessEnv = process.env)
   return runtimeConfigSchema.parse({
     nodeEnv: environment.NODE_ENV,
     appEnv: environment.APP_ENV,
+    mailFixtures: environment.MAIL_FIXTURES,
     sendMode: environment.SEND_MODE,
     qualificationFreshnessDays: optionalEnvironmentValue(environment.QUALIFICATION_FRESHNESS_DAYS),
     supabaseUrl: optionalEnvironmentValue(environment.NEXT_PUBLIC_SUPABASE_URL),

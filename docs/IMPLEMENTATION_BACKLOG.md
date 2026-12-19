@@ -241,6 +241,8 @@ Acceptance:
 ## RL-110 OAuth mailbox connection
 ## RL-111 Mailbox health
 ## RL-112 Gmail draft/send adapter
+Sandbox coverage in migration 014 spans RL-113–115 and RL-117–119. Manual simulations are capped and retryable. Live delivery and automatic scheduling remain deferred.
+
 ## RL-113 Idempotent send controller
 ## RL-114 Provider message/thread persistence
 ## RL-115 Daily send caps
@@ -261,6 +263,8 @@ Acceptance:
 # EPIC 7 — Inbox & Replies
 
 ## RL-130 Gmail inbound sync
+Sandbox coverage for RL-131–137 and RL-140 uses fixed fictional responses and deterministic tests. Real sync, reply drafting, sending and general classifier evaluation remain deferred. See [local test inbox](../README.md#local-test-inbox).
+
 ## RL-131 Thread mapper
 ## RL-132 Immediate sequence stop on genuine reply
 ## RL-133 Bounce/system detector

@@ -483,6 +483,22 @@ export type DraftReview = {
 	created_at: string;
 };
 
+export type SandboxMailEvent = {
+	id: string;
+	workspace_id: string;
+	prospect_id: string;
+	draft_id: string;
+	event_key: string;
+	kind: "first" | "follow" | "reply" | "review" | "stop";
+	parent_id: string | null;
+	job_id: string | null;
+	actor_id: string;
+	policy_version: "fixture/v1";
+	intent: import("@/mail/sandbox").Intent | null;
+	identity_keys: string[];
+	created_at: string;
+};
+
 type ResearchScope = {
 	p_workspace_id: string;
 	p_prospect_id: string;
@@ -523,10 +539,18 @@ export type Database = {
 			prospect_qualifications: TableDefinition<ProspectQualification>;
 			opportunity_scores: TableDefinition<OpportunityScore>;
 			prospect_research_drafts: TableDefinition<ResearchDraft>;
+			sandbox_mail_events: TableDefinition<SandboxMailEvent>;
 			prospect_draft_reviews: TableDefinition<DraftReview>;
 		};
 		Views: Record<string, never>;
 		Functions: {
+			record_sandbox_mail: {
+				Args: {
+					p_workspace_id: string; p_prospect_id: string; p_owner_id: string; p_draft_id: string;
+					p_kind: string; p_parent_id: string | null; p_fixture: string | null; p_intent: string | null; p_freshness_days: number;
+				};
+				Returns: string;
+			};
 			research_snapshot: {
 				Args: ResearchScope;
 				Returns: { snapshot: Record<string, unknown> }[];

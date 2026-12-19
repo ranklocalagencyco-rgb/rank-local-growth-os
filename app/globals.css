@@ -184,3 +184,30 @@ h1, h2, h3, .brand, .stat strong { font-family: 'Space Grotesk', system-ui, sans
 .research-proof li + li { margin-top: 8px; }
 .research-proof summary { color: var(--green); font-weight: 700; cursor: pointer; }
 .research-proof code { font-size: 13px; }
+
+.mail-group, .mail-thread, .mail-thread ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+.mail-thread ol { padding-inline-start: 1.4rem; }
+.mail-thread time { font-size: .82rem; color: #536578; }
+.mail-thread form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
+.mail-thread label { display: grid; gap: .4rem; min-width: 0; }
+.mail-thread select { min-width: 0; width: 100%; padding: .65rem; }
+.mail-thread .button { white-space: normal; height: auto; }
+.mail-thread h2, .mail-thread p, .mail-thread ol { margin: 0; }
+.mail-thread h2 { font-size: 1.12rem; }
+.mail-thread li { padding: .5rem 0; }
+.mail-thread li p { margin: .4rem 0; }
+.mail-thread li strong { display: inline-block; padding: .3rem .6rem; background: var(--green-soft); border-radius: 1rem; }
+.mail-thread label, .mail-thread select { margin: 0; font-size: .92rem; color: var(--ink); }
+.mail-thread select { background: white; font-weight: 400; border-color: var(--muted); }
+.mail-thread form { border-top: 1px solid var(--line); padding-top: 1rem; }
+.mail-thread li form { margin-top: .8rem; border: 0; padding: 0; }
+@media (max-width: 560px) {
+  .mail-thread label, .mail-thread .button { width: 100%; }
+  .mail-thread select { font-size: 1rem; }
+}

@@ -1,3 +1,6 @@
+import { mailEnabled } from "@/data/mail-writes";
+import { simulate } from "../../mail-sandbox/actions";
+import { FormSubmit } from "@/ui/form-submit";
 import Link from "next/link";
 
 import { isAuditEligible } from "@/audit/jobs";
@@ -50,6 +53,18 @@ export default async function ProspectDetailPage({ params, searchParams }: Prosp
     <div className="detail-grid"><div className="detail-main"><section className="panel detail-card"><h2>Summary</h2><div className="field-grid"><div className="field"><label>Entity type</label><p>{prospect.entity_type.replace(/_/g, " ")}</p></div><div className="field"><label>Pipeline stage</label><p>{prospect.pipeline_stage}</p></div><div className="field"><label>Primary email</label><p>{prospect.primary_email || "Not recorded"}</p></div><div className="field"><label>Primary phone</label><p>{prospect.primary_phone || "Not recorded"}</p></div><div className="field"><label>Company number</label><p>{prospect.company_number || "Not recorded"}</p></div><div className="field"><label>Opportunity score</label><p>{qualification?.assessment.saved ? qualification.assessment.score?.total + "/100" : "Not ranked"}</p></div><div className="field"><label>Website state</label><p><span className={`status-pill tone-${websiteStateTone(prospect.website_state)}`}>{websiteStateLabel(prospect.website_state)}</span></p></div><div className="field"><label>Website URL</label><p>{prospect.website_url ? <a className="primary-link" href={prospect.website_url} rel="noreferrer noopener" target="_blank">{prospect.website_url}</a> : "Not recorded"}{prospect.website_verified_at ? <span className="muted"> · checked {formatDate(prospect.website_verified_at)}</span> : null}</p></div></div></section>
     <BusinessQualification row={qualification} review={query.review} />
     <ResearchDraft row={research} prospectId={prospect.id} notice={query.draft} />
+    {mailEnabled() && <section className="panel detail-card">
+      <h2>Fictional mailbox</h2>
+      <Link className="primary-link" href="/mail-sandbox">Open test inbox</Link>
+      {research?.status === "approved_internal" && prospect.primary_email?.trim().toLowerCase().endsWith(".invalid") &&
+        <form action={simulate}>
+          <input type="hidden" name="kind" value="first" />
+          <input type="hidden" name="prospectId" value={prospect.id} />
+          <input type="hidden" name="draftId" value={research.id} />
+          <p>Simulate this draft once. No email will be sent.</p>
+          <FormSubmit label="Approve first simulation" pendingLabel="Checking…" />
+        </form>}
+    </section>}
     <section className="panel detail-card"><h2>Activity</h2>{activity.length === 0 ? <p className="muted">No activity recorded yet.</p> : <div className="timeline">{activity.map((event) => <div className="timeline-item" key={event.id}><strong>{event.event_type === "audit.failed" ? "The website audit failed. Review the audit status." : event.summary}</strong><time>{event.event_type} · {formatDate(event.created_at)}</time></div>)}</div>}</section>
     <section className="panel detail-card">
       <div className="panel-header">

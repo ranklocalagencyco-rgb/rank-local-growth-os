@@ -733,6 +733,14 @@ evidence_item_id
 claim_key
 ```
 
+## Local mail sandbox
+
+Migration 014 adds an append-only `sandbox_mail_events` ledger and a service-only `record_sandbox_mail` transaction. The owner must explicitly approve each simulated touch. The draft UUID is the thread ID. Ledger IDs identify messages, and composite foreign keys constrain the parent to the same workspace, prospect and thread. First messages reference the stored, validated draft. The optional follow-up and ten inbound examples are fixed by fixture/v1 in `src/mail/sandbox.ts`. No external content is ingested.
+
+The transaction shares the qualification lock, checks the active owner and disabled sandbox workspace after locking the prospect, and checks the latest evidence, email route, suppression, cap and stop state for delivery. The server also re-renders and verifies the underlying draft. Each simulated touch writes one already-completed `sandbox.simulate` job receipt with IDs only. No handler can claim it. A failed transaction leaves no partial receipt, delivery or activity event. Retry with the same draft and operation.
+
+One reply per fixture per thread is intentional. An ordinary correction is final, with separate keys for subsequent safety escalations. The original label and owner decisions remain visible. Objections persist both delivery-time and current identity hashes through the existing suppression mechanism. A later reply cannot clear a stop. Inbox views require an active owner and a complete result set. This local exercise has no import, enrichment, live transport, automatic scheduling, unrestricted text classification or reply generation.
+
 ## messages
 
 Normalized communication log.
