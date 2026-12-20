@@ -12,7 +12,7 @@ Open http://localhost:3000. The app can build without credentials. Business page
 
 ### Owner sign-in
 
-1. In an isolated Supabase environment, apply migrations 001–014. Provision a confirmed email/password Auth user and an active `owner` membership in `workspace_users` for the configured workspace. Its `user_id` must equal the Auth UUID. The seed alone cannot grant a session. There is no application signup, membership editor or workspace selector.
+1. In an isolated Supabase environment, apply migrations 001–015. Provision a confirmed email/password Auth user and an active `owner` membership in `workspace_users` for the configured workspace. Its `user_id` must equal the Auth UUID. The seed alone cannot grant a session. There is no application signup, membership editor or workspace selector.
 2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for that environment. Set `WORKSPACE_ID` and `SUPABASE_SERVICE_ROLE_KEY` only on the server. Never put keys, tokens or real credentials in fixtures or source control.
 3. Sign in at `/login`. After verification, approved internal page paths can be restored. Query strings and submitted form bodies are discarded. Sign out in the header or report toolbar. If Auth cannot confirm revocation the browser session is cleared and the user is warned to check the account with an administrator.
 4. Use HTTPS outside local development. Session cookies are HttpOnly, SameSite Lax and Secure in production or any non-local environment. Missing configuration, Auth or membership fails closed. See [the access contract](docs/DATA_MODEL_AND_API.md#2-workspaceauth).
@@ -26,7 +26,7 @@ npm run lint
 npm run build
 ```
 
-Migrations in `supabase/migrations/` are forward-only. Run `bash ai/scripts/quality-gate.sh --with-migrations` to replay 001–014 on disposable Docker Postgres, apply the seed and reapply 014. Run `supabase/tests/010_workspace_access.sql`, `supabase/tests/012_qualification_ranking.sql`, `supabase/tests/013_research_drafts.sql` and `supabase/tests/014_mail_sandbox.sql` via `psql -v ON_ERROR_STOP=1` on a disposable database as its administrator for rollback-only privilege and integrity assertions. The Postgres stubs have no GoTrue sessions. Separately test sign-in, refresh, logout, revocation and two isolated workspaces with disposable Supabase Auth and PostgREST. Use synthetic data and mocked jobs only.
+Migrations in `supabase/migrations/` are forward-only. Run `bash ai/scripts/quality-gate.sh --with-migrations` to replay 001–015 on disposable Docker Postgres, apply the seed and reapply 015. Run `supabase/tests/010_workspace_access.sql`, `supabase/tests/012_qualification_ranking.sql`, `supabase/tests/013_research_drafts.sql`, `supabase/tests/014_mail_sandbox.sql` and `supabase/tests/015_sandbox_pipeline.sql` via `psql -v ON_ERROR_STOP=1` on a disposable database as its administrator for rollback-only privilege and integrity assertions. The Postgres stubs have no GoTrue sessions. Separately test sign-in, refresh, logout, revocation and two isolated workspaces with disposable Supabase Auth and PostgREST. Use synthetic data and mocked jobs only.
 
 Before any approved rollout, review the [migration prechecks](docs/DATA_MODEL_AND_API.md#access-migration-prechecks). Remote database work requires explicit approval. Only then use the Supabase CLI dry run (`npx supabase db push --dry-run`) to verify the intended migration list before any separately approved application (`npx supabase db push`). Never edit migration history or paste migrations into the SQL editor. A reversal requires a reviewed, environment-specific forward migration.
 
@@ -40,7 +40,7 @@ After migration 013 and a schema refresh in the disposable database, open a rank
 
 ## Local test inbox
 
-Use only a disposable loopback database and fictional records. Apply migrations 001 through 014 there and refresh the schema cache. Keep both workspace and application sending disabled. Set `APP_ENV=local`, `MAIL_FIXTURES=on`, a workspace slug beginning with `sandbox-`, and HTTP loopback URLs for the app and Supabase. The default is off. No mailbox credentials, external models, worker or schedule are needed.
+Use only a disposable loopback database and fictional records. Apply migrations 001 through 015 there and refresh the schema cache. Keep both workspace and application sending disabled. Set `APP_ENV=local`, `MAIL_FIXTURES=on`, a workspace slug beginning with `sandbox-`, and HTTP loopback URLs for the app and Supabase. The default is off. No mailbox credentials, external models, worker or schedule are needed.
 
 1. Verify a synthetic company or LLP with a fictional email address ending in `.invalid` and an email or combined contact route. Score it and approve its generated draft internally.
 2. From the prospect page choose **Approve first simulation**. The test inbox shows a receipt. A second click cannot create a second first message. The separate manual follow-up is limited to one per thread. The workspace cap is ten simulated deliveries per UTC day.
@@ -48,6 +48,14 @@ Use only a disposable loopback database and fictional records. Apply migrations 
 4. For an uncertain result, refresh the log before retrying the same action. A partial log fails closed. Keep fixtures below the local API row limit (maximum 1,000 events). Turn `MAIL_FIXTURES` off after testing.
 
 See [sandbox records](docs/DATA_MODEL_AND_API.md#local-mail-sandbox). This fixture exercise provides no authority to contact anyone or operate a real inbox.
+
+## Meeting pipeline
+
+Keep the local test inbox settings above. On the latest fictional interested response, choose **positive** and **Save review**. Open **Review opportunity**, then **Open opportunity**. The owner records the agreed time manually. Use London, Bangkok or UTC and a 15, 30, 45 or 60 minute duration. Ambiguous UK clock changes require UTC. This exercise permits historical entries, so use fictional dates and check them before saving.
+
+**Record meeting and prepare brief** shows both local times, the offer, conversation, dated evidence, questions and cautions. For a meeting whose start time has passed, choose **Record call outcome**. Capture a fictional goal, scope and next action and select proposal requested, won or lost. This is one immutable rehearsal per prospect. Start with a different fictional prospect for another scenario. No email, calendar write, task activation or real CRM stage change occurs.
+
+The [pipeline contract](docs/DATA_MODEL_AND_API.md#local-meeting-pipeline) defines the counts, costs, limits and remaining release checks. Over 100 distinct positive prospects, the board fails closed. Return to the inbox if a new response pauses a case. The workspace remains private. Set `MAIL_FIXTURES=off` when finished.
 
 ## Discovery and audit recovery
 

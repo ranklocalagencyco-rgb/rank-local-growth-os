@@ -791,6 +791,23 @@ corrected_by nullable
 
 # 15. Pipeline/sales
 
+## Local meeting pipeline
+
+Migration 015 implements a separate rehearsal of the logical entities below. Only the signed-in active owner in a disabled, local fixture workspace can use `/pipeline`. The server action verifies the session, the loopback gate, strict form fields and the exact regenerated research. No browser role receives a grant. The backend has SELECT and INSERT on the three append-only tables and EXECUTE on the three invoker routines. RLS stays on. The service role is trusted, and its credentials must stay on the server.
+
+- `sandbox_opportunities` links the owner, workspace, prospect and exact positive review to its immutable research draft. The live prospect stage is part of the evidence revision and stays unchanged.
+- `sandbox_meetings` links the opportunity to the review current at booking, start instant, time zone, duration and brief/v1. Each brief is reproduced from the pinned, validated research and the versioned question set. The owner can inspect the exact observation, prior message and source records. No new model inference or duplicated provider payload is stored.
+- `sandbox_call_results` records one owner decision after the start, with a goal, notes, next step and outcome. A proposal request is a final rehearsal result. A future editable lifecycle needs separate design. Keep only fictional notes in the disposable workspace. Parent deletion cascades to the rehearsal rows.
+- `sandbox_interest` checks the latest non-automatic response. A positive human review of interest, a question, pricing or ambiguity qualifies. Negative and deferred replies pause the record. Manual stops, bounces, complaints and opt-outs take precedence. New responses require fresh review. The opening and booking references never change. Stale evidence and changed identities hide the brief.
+- `record_sandbox_pipeline` serialises against the mailbox and qualification lock, checks scope and current eligibility again and writes one event per saved step. Matching retries are unchanged. A competing time or outcome returns a conflict. Refresh after an uncertain result. No job is enqueued.
+- `sandbox_board` returns one consistent workspace snapshot. More than 100 distinct positive prospects causes the application to withhold the board. Historical funnel totals count each prospect once at each reached stage even after a later stop. Replies exclude automatic notices and bounces. Positive counts require an eligible reply and positive owner review. Meeting rate divides recorded meetings by distinct first simulations. A zero denominator displays a dash. Discovery candidates count rows, matches count distinct resolved prospects, scored and audited counts use stored scores and completed audits respectively. These earlier totals are separate populations because manual imports and verified website absence are allowed.
+
+### Operating costs and release limits
+
+Recorded discovery cost sums campaign run provider_cost_usd once per run across this workspace, in USD. Missing charges, included allowances, hosting, storage, model usage outside this rehearsal and operator time cannot be priced from this field. A recorded zero does not establish zero total cost. Failed jobs include retryable failures and dead letters. There are no extra dependencies, paid calls, mailbox or calendar credentials, background schedules or autonomous tasks for the pipeline. Read cost grows with the number of reviewed prospects and matching identities. Benchmark a larger workload and introduce pagination before changing the limit.
+
+Before any hosted use, reconcile the separate staging migration history, validate retention and backup restoration, repeat private access and concurrency checks, review usage and cost limits, and obtain separate approval. Use the documented CLI dry run only against an authorised target. Stop on unexpected migration history. No live sending or calendar integration is included.
+
 ## opportunities
 
 ```text

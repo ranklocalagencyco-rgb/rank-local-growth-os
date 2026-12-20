@@ -20,9 +20,12 @@ function Inputs({ entry, kind }: { entry: Entry; kind: "reply" | "review" | "fol
 function Thread({ first, events }: { first: Entry; events: Entry[] }) {
   const stopped = events.some(e => stopsSequence(e.kind, e.intent));
   const follow = events.find(e => e.kind === "follow");
+  const latest = events.filter(e => e.kind === "reply" && e.intent !== "system").at(-1);
+  const canOpen = latest && latest.intent !== "negative" && latest.intent !== "later"
+    && !events.some(e => hardStop(e.intent) || e.kind === "stop");
   const choices = Object.entries(fixtures).filter(([key]) => !events.some(e => e.event_key === "reply:" + key));
   const objection = events.some(e => e.intent === "complaint" || e.intent === "unsubscribe");
-  return <section className="panel detail-card mail-thread">
+  return <section id={"thread-" + first.draft_id} className="panel detail-card mail-thread">
     <h2><Link className="primary-link" href={"/prospects/" + first.prospect_id}>Thread {first.draft_id.slice(0, 8)} · View prospect</Link></h2>
     <p>{objection ? "Suppressed" : stopped ? "Follow-ups stopped" : follow ? "Sequence finished" : "Awaiting a manual decision"}</p>
     {events.some(e => e.intent === "complaint") && <p role="alert">Privacy complaint. Escalate for human review.</p>}
@@ -36,6 +39,8 @@ function Thread({ first, events }: { first: Entry; events: Entry[] }) {
         {event.kind === "reply" ? <>
           <p>{sample}</p>
           <strong>{event.intent}{review ? " → " + review.intent + " (reviewed)" : ""}</strong>
+          {review?.intent === "positive" && canOpen && event === latest &&
+            <p><Link className="primary-link" href={"/pipeline#p-" + first.prospect_id}>Review opportunity →</Link></p>}
           {!hardStop(review?.intent ?? event.intent) && <form action={simulate}>
             <Inputs entry={event} kind="review" />
             <label>Owner decision
@@ -75,7 +80,7 @@ export default async function SandboxPage({ searchParams }: { searchParams: Prom
   const message = result && Object.hasOwn(outcomes, result) ? outcomes[result as keyof typeof outcomes] : null;
   const threads = events?.filter(e => e.kind === "first").reverse().map(first => {
     const history = events.filter(e => e.draft_id === first.draft_id);
-    const pending = history.some(e => e.intent === "positive" && !history.some(r => r.kind === "review" && r.parent_id === e.id))
+    const pending = history.some(e => e.kind === "reply" && e.intent === "positive" && !history.some(r => r.kind === "review" && r.parent_id === e.id))
       && !history.some(e => hardStop(e.intent));
     return { first, history, pending };
   });
@@ -83,6 +88,7 @@ export default async function SandboxPage({ searchParams }: { searchParams: Prom
     <Link className="back-link" href="/prospects">← Prospects</Link>
     <div className="page-heading"><div><div className="eyebrow">Local simulation · Sending disabled</div>
       <h1>Test inbox</h1>
+      <p><Link className="primary-link" href="/pipeline">Open meeting pipeline →</Link></p>
       <p>Only fictional responses are available. Opt-outs and complaints suppress matching records in this test workspace.</p>
     </div></div>
     {message && <div className="notice" role="status">{message}</div>}

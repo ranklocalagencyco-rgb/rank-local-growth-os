@@ -499,6 +499,33 @@ export type SandboxMailEvent = {
 	created_at: string;
 };
 
+type SandboxEntry = {
+	id: string;
+	workspace_id: string;
+	prospect_id: string;
+	owner_id: string;
+	created_at: string;
+};
+
+export type SandboxOpportunity = SandboxEntry & { draft_id: string; review_id: string };
+export type SandboxMeeting = SandboxEntry & {
+	opportunity_id: string;
+	draft_id: string;
+	review_id: string;
+	start_at: string;
+	minutes: 15 | 30 | 45 | 60;
+	timezone: "UTC" | "Europe/London" | "Asia/Bangkok";
+	brief_version: "brief/v1";
+};
+export type SandboxCallResult = SandboxEntry & {
+	meeting_id: string;
+	goal: string;
+	notes: string;
+	next_step: string;
+	outcome: "proposal" | "won" | "lost";
+};
+type BoardScope = { p_workspace_id: string; p_owner_id: string; p_freshness_days: number };
+
 type ResearchScope = {
 	p_workspace_id: string;
 	p_prospect_id: string;
@@ -539,11 +566,25 @@ export type Database = {
 			prospect_qualifications: TableDefinition<ProspectQualification>;
 			opportunity_scores: TableDefinition<OpportunityScore>;
 			prospect_research_drafts: TableDefinition<ResearchDraft>;
+			sandbox_opportunities: TableDefinition<SandboxOpportunity>;
+			sandbox_meetings: TableDefinition<SandboxMeeting>;
+			sandbox_call_results: TableDefinition<SandboxCallResult>;
 			sandbox_mail_events: TableDefinition<SandboxMailEvent>;
 			prospect_draft_reviews: TableDefinition<DraftReview>;
 		};
 		Views: Record<string, never>;
 		Functions: {
+			sandbox_board: { Args: BoardScope; Returns: Record<string, unknown> | null };
+			sandbox_interest: {
+				Args: { p_workspace_id: string; p_prospect_id: string; p_freshness_days: number };
+				Returns: Record<string, unknown> | null;
+			};
+			record_sandbox_pipeline: {
+				Args: BoardScope & {
+					p_prospect_id: string; p_review_id: string; p_draft_id: string; p_kind: string; p_values: Record<string, string>;
+				};
+				Returns: string;
+			};
 			record_sandbox_mail: {
 				Args: {
 					p_workspace_id: string; p_prospect_id: string; p_owner_id: string; p_draft_id: string;

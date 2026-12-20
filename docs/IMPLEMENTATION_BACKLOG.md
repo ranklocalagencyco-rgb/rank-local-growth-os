@@ -287,6 +287,8 @@ Acceptance:
 
 # EPIC 8 — Pipeline & Meetings
 
+Sprint 6 local scope for review. RL-150–155 have a [manual owner workflow](DATA_MODEL_AND_API.md#local-meeting-pipeline) in the mail sandbox with one opportunity and one meeting per fictional prospect. RL-156–159 have structured call notes, a deterministic summary and manual next step. Transcript ingestion, a complete proposal export, editable stages, calendar integration and task execution are deferred. Production acceptance remains open.
+
 ## RL-150 Opportunity table
 ## RL-151 Pipeline board
 ## RL-152 Meeting record
@@ -305,6 +307,8 @@ At this point V1 has a complete lead-to-meeting loop.
 ---
 
 # EPIC 9 — Analytics & Operations
+
+Sprint 6 exercises RL-170 with distinct prospects, plus limited counts for RL-174–176 covering draft decisions, recorded discovery spend and failed jobs. Further segmentation, edit histories, billing reconciliation and an operations dashboard remain open. Hardening checks apply to the sandbox only.
 
 ## RL-170 Funnel aggregation
 ## RL-171 Campaign analytics

@@ -24,7 +24,7 @@ export function ownerContext(userId: string, workspaceId: string, member: Omit<W
 /** Allow only existing private page paths. Never replay inputs or include the previous query string. */
 export function safeReturnPath(path: unknown): string {
   if (typeof path !== "string") return "/";
-  if (path === "/mail-sandbox" || path === "/campaigns" || path === "/prospects") return path;
+  if (path === "/pipeline" || path === "/mail-sandbox" || path === "/campaigns" || path === "/prospects") return path;
   const [root, section, id, ...suffix] = path.split("/");
   if (root !== "" || !isRecordId(id)) return "/";
   if ((section === "campaigns" || section === "prospects") && suffix.length === 0) return path;
