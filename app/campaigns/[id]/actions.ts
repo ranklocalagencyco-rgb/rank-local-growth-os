@@ -12,14 +12,17 @@ export async function runDiscoveryAction(formData: FormData): Promise<never> {
   const id = formData.get("campaignId");
   if (!isRecordId(id)) redirect("/campaigns");
   const path = "/campaigns/" + id;
+  let replay = false;
   try {
-    await requestDiscoveryRun(id);
+    const requestId = formData.get("requestId");
+    if (!isRecordId(requestId)) throw new DiscoveryRequestError("Refresh the campaign before continuing.");
+    replay = (await requestDiscoveryRun(id, requestId)).replayed;
   } catch (error) {
-    const message = error instanceof DiscoveryRequestError ? error.message : "Unable to queue the discovery run.";
+    const message = error instanceof DiscoveryRequestError ? error.message : "Unable to confirm discovery. Check run history before trying again.";
     redirect(path + "?" + new URLSearchParams({ error: message }));
   }
   revalidatePath(path);
-  redirect(path + "?" + new URLSearchParams({ notice: "Discovery run queued." }));
+  redirect(path + "?" + new URLSearchParams({ notice: replay ? "Discovery request already recorded. Check run history." : "Discovery run queued." }));
 }
 
 // No manual batch action. Only the separately authenticated worker can process the queue.

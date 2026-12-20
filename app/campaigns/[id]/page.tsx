@@ -62,7 +62,7 @@ export default async function CampaignDetailPage({ params, searchParams }: Campa
       <div className="panel-header">
         <div><h2>Run discovery</h2><p>Searches every category × location pair through the {providerLabel} adapter in a durable background job, then verifies websites with our own crawler and resolves prospects.</p></div>
         <div className="actions">
-          <form action={runDiscoveryAction}><input type="hidden" name="campaignId" value={campaign.id} /><button type="submit" className="button primary" disabled={!canRun}>{runInFlight ? "Run in progress" : "Run discovery"}</button></form>
+          <form action={runDiscoveryAction}><input type="hidden" name="requestId" value={crypto.randomUUID()} /><input type="hidden" name="campaignId" value={campaign.id} /><button type="submit" className="button primary" disabled={!canRun}>{runInFlight ? "Run in progress" : "Run discovery"}</button></form>
         </div>
       </div>
       {pendingWork > 0 ? <div className="panel-body muted">Resolution jobs: {detail.resolveJobs.queued} queued · {detail.resolveJobs.running} running · {detail.resolveJobs.failed} retrying · {detail.resolveJobs.deadLetter} dead-lettered. Refresh this page to see progress.</div> : null}

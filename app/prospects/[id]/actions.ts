@@ -14,17 +14,21 @@ async function queue(formData: FormData, operation: "audit" | "score"): Promise<
   const id = formData.get("prospectId");
   if (!isRecordId(id)) redirect("/prospects");
   const path = "/prospects/" + id;
+  let replay = false;
   try {
     const submitted = formData.get(operation === "audit" ? "retryOf" : "auditRunId");
     if (submitted !== null && !isRecordId(submitted)) throw new AuditRequestError("Refresh the prospect before continuing.");
-    if (operation === "audit") await requestWebsiteAudit(id, submitted ?? undefined);
-    else await requestPerformanceAndScore(id, submitted ?? undefined);
+    if (operation === "audit") {
+      const requestId = formData.get("requestId");
+      if (!isRecordId(requestId)) throw new AuditRequestError("Refresh the prospect before continuing.");
+      replay = (await requestWebsiteAudit(id, submitted ?? undefined, requestId)).replayed;
+    } else await requestPerformanceAndScore(id, submitted ?? undefined);
   } catch (error) {
-    const message = error instanceof AuditRequestError ? error.message : "Unable to queue this request.";
+    const message = error instanceof AuditRequestError ? error.message : "Unable to confirm this request. Check audit history before trying again.";
     redirect(path + "?" + new URLSearchParams({ error: message }));
   }
   revalidatePath(path);
-  const notice = operation === "audit" ? "Website audit queued." : "Audit scoring requested.";
+  const notice = replay ? "Audit request already recorded. Check audit history." : operation === "audit" ? "Website audit queued." : "Audit scoring requested.";
   redirect(path + "?" + new URLSearchParams({ notice }));
 }
 

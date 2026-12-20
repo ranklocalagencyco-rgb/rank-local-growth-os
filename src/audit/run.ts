@@ -8,10 +8,9 @@ import { getAuditJobs } from "@/data/audit";
 import { recoverPerformanceJob } from "@/performance/recovery";
 import { measurementControl } from "@/domain/audit";
 import { getRuntimeConfig } from "@/config/env";
-import { auditJobIdempotencyKey, isAuditEligible, WEBSITE_AUDIT_JOB } from "@/audit/jobs";
-import { deterministicUuid } from "@/domain/deterministic-id";
+import { isAuditEligible, WEBSITE_AUDIT_JOB } from "@/audit/jobs";
 import { normalizeDomain } from "@/domain/identifiers";
-import { enqueueJob } from "@/jobs/queue";
+import { enqueueJob, RunRequestError } from "@/jobs/queue";
 import { createTraceId } from "@/logging/logger";
 
 export class AuditRequestError extends Error {
@@ -22,7 +21,7 @@ export class AuditRequestError extends Error {
 }
 
 /** Creates an audit run for an eligible prospect and enqueues the durable job. Returns immediately. */
-export async function requestWebsiteAudit(prospectId: string, retryOf?: string): Promise<{ runId: string; jobId: string }> {
+export async function requestWebsiteAudit(prospectId: string, retryOf?: string, requestId: string = createTraceId()): Promise<{ runId: string; jobId: string; replayed: boolean }> {
   const { client, workspaceId, userId } = await requireOwner();
   if (!isRecordId(prospectId)) throw new AuditRequestError("Prospect not found in this workspace.");
   const prospect = await client.from("prospects").select("id,workspace_id,display_name,website_state,website_url,canonical_domain").eq("workspace_id", workspaceId).eq("id", prospectId).maybeSingle();
@@ -34,53 +33,24 @@ export async function requestWebsiteAudit(prospectId: string, retryOf?: string):
   const canonicalDomain = normalizeDomain(websiteUrl) ?? prospect.data.canonical_domain;
   if (!canonicalDomain) throw new AuditRequestError("The prospect website has no usable domain.");
 
-  if (retryOf !== undefined) {
-    if (!isRecordId(retryOf)) throw new AuditRequestError("Refresh the prospect before retrying.");
-    const latest = await client.from("website_audit_runs").select("id,status,job_id").eq("workspace_id", workspaceId)
-      .eq("prospect_id", prospectId).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (latest.error) throw new Error("Unable to check the latest audit.");
-    if (!latest.data || latest.data.id !== retryOf) throw new AuditRequestError("A newer audit exists. Refresh the prospect.");
-    if (latest.data.status !== "failed") {
-      const { latestJob } = await getAuditJobs(client, workspaceId, prospectId, retryOf, latest.data.job_id);
-      if (latestJob?.status !== "dead_letter" || !["queued", "running"].includes(latest.data.status)) {
-        throw new AuditRequestError("This audit is not eligible for retry. Refresh the prospect.");
-      }
-      // A final infrastructure failure may have left the run active. Close only
-      // this exact dead job's parent before the normal unique-indexed create.
-      const closed = await client.from("website_audit_runs").update({ status: "failed", failed_at: new Date().toISOString(), error_summary: "Audit attempts exhausted." })
-        .eq("workspace_id", workspaceId).eq("prospect_id", prospectId).eq("id", retryOf).eq("job_id", latestJob.id)
-        .in("status", ["queued", "running"]).select("id").maybeSingle();
-      if (closed.error || !closed.data) throw new AuditRequestError("The audit changed. Refresh the prospect.");
+  if (retryOf !== undefined && !isRecordId(retryOf)) throw new AuditRequestError("Refresh the prospect before retrying.");
+  try {
+    const { job, deduplicated } = await enqueueJob(client, {
+      workspaceId, ownerId: userId, targetId: prospect.data.id, type: WEBSITE_AUDIT_JOB, requestId,
+      details: {
+        websiteUrl, domain: canonicalDomain, sourceDomain: prospect.data.canonical_domain,
+        crawlerVersion: AUDIT_CRAWLER_VERSION, rulesVersion: AUDIT_RULES_VERSION, retryOf,
+      },
+    });
+    return { runId: job.payload.auditRunId as string, jobId: job.id, replayed: deduplicated };
+  } catch (error) {
+    if (error instanceof RunRequestError) {
+      if (error.code === "P2102") throw new AuditRequestError("An audit is already queued or running for this prospect.");
+      if (error.code === "P2103") throw new AuditRequestError("A newer audit exists. Refresh the prospect.");
+      if (error.code === "P2104") throw new AuditRequestError("This audit is not eligible for retry. Refresh the prospect.");
     }
+    throw error;
   }
-  const active = await client.from("website_audit_runs").select("id").eq("workspace_id", workspaceId).eq("prospect_id", prospect.data.id).in("status", ["queued", "running"]).limit(1);
-  if (active.error) throw new Error("Unable to check existing audits.");
-  if (active.data && active.data.length > 0) throw new AuditRequestError("An audit is already queued or running for this prospect.");
-
-  const traceId = createTraceId();
-  const run = await client
-    .from("website_audit_runs")
-    .insert({ workspace_id: workspaceId, prospect_id: prospect.data.id, requested_by: userId, status: "queued", website_url: websiteUrl, canonical_domain: canonicalDomain, crawler_version: AUDIT_CRAWLER_VERSION, rules_version: AUDIT_RULES_VERSION })
-    .select("id")
-    .single();
-  if (run.error) {
-    if (run.error.code === "23505") throw new AuditRequestError("An audit is already queued or running for this prospect.");
-    throw new Error("Unable to create audit run.");
-  }
-
-  const { job } = await enqueueJob(client, { workspaceId, type: WEBSITE_AUDIT_JOB, idempotencyKey: auditJobIdempotencyKey(run.data.id), payload: { auditRunId: run.data.id, prospectId: prospect.data.id }, maxAttempts: 4, traceId });
-  const link = await client.from("website_audit_runs").update({ job_id: job.id }).eq("workspace_id", workspaceId).eq("prospect_id", prospect.data.id).eq("id", run.data.id);
-  if (link.error) throw new Error("Unable to link audit run to job.");
-
-  await client.from("activity_events").upsert(
-    { id: deterministicUuid("activity_event", `audit.requested:${run.data.id}`), workspace_id: workspaceId, campaign_id: null, prospect_id: prospect.data.id, event_type: "audit.requested", actor_type: "user", actor_id: userId, summary: `Website audit requested for ${canonicalDomain}.`, metadata: { auditRunId: run.data.id, jobId: job.id } },
-    { onConflict: "id", ignoreDuplicates: true },
-  );
-  await client.from("domain_events").upsert(
-    { workspace_id: workspaceId, aggregate_type: "website_audit_run", aggregate_id: run.data.id, event_type: "audit.requested", idempotency_key: `audit.requested:${run.data.id}`, payload: { prospectId: prospect.data.id, jobId: job.id, websiteUrl } },
-    { onConflict: "workspace_id,idempotency_key", ignoreDuplicates: true },
-  );
-  return { runId: run.data.id, jobId: job.id };
 }
 
 /**

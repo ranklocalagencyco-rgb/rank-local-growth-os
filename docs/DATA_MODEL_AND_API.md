@@ -34,6 +34,14 @@ Admin credentials stay on the server. Once authorised, business queries must sti
 
 `GET /api/health` returns only `{"status":"ok"}`. `GET` and `POST /api/jobs/run` use the independent machine bearer credential and return batch counts only. Claimed jobs derive store scope from the job row. A browser cookie or request parameter cannot select that scope. The local manual batch action is removed.
 
+### Atomic run requests (021)
+
+Only the backend service role can execute `enqueue_run_request`. The actions require a signed-in owner. A random form UUID identifies one submission. The server derives a deterministic run ID scoped to job type, workspace, owner and target. Keep the same UUID for transport retries. Calling a request function without a UUID represents a new intent. A newly rendered form also represents a new intent. Check history after an uncertain outcome before starting another run.
+
+PostgreSQL locks the target, compares the campaign lists or verified prospect URL and source domain against the server’s snapshot, then checks active owner membership. One transaction writes the run, job, link, activity and domain event. The job key stays `discovery.run:<runId>` or `audit.run:<runId>` with five or four attempts respectively. Distinct submissions cannot overlap on one target. An exact replay returns the original IDs after checking the link, payload and both events, including after completion. Missing evidence fails closed. A stale or ineligible audit retry is refused. Closing an active parent with a matching dead-letter job and queuing its replacement commit together.
+
+Before any separately approved rollout, pause old writers and workers, take a backup and run the opening read-only block of 021. It checks duplicate active discovery, active or owner-requested runs and runnable root jobs for missing or inconsistent links and missing event pairs. Review exceptions against job history and provider evidence. The migration never repairs historical rows. When authorised, check the CLI dry run against the expected migration list, apply through the usual migration flow and refresh the REST schema cache before opening requests. Keep other launch gates in force. This transaction does not guarantee exactly-once external provider execution.
+
 ### Access migration prechecks
 
 Review the following on a disposable copy before requesting any remote change.

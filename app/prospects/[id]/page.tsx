@@ -69,7 +69,7 @@ export default async function ProspectDetailPage({ params, searchParams }: Prosp
     <section className="panel detail-card">
       <div className="panel-header">
         <div><h2>Website audit</h2><p>Bounded crawl of the verified website by our own deterministic crawler. Evidence first; the score below is computed only from that stored evidence.</p></div>
-        <form action={runWebsiteAuditAction}><input type="hidden" name="prospectId" value={prospect.id} />{control.retryable ? <input type="hidden" name="retryOf" value={audit.latestRun?.id} /> : null}<button type="submit" className="button primary" disabled={!canAudit}>{control.label}</button></form>
+        <form action={runWebsiteAuditAction}><input type="hidden" name="requestId" value={crypto.randomUUID()} /><input type="hidden" name="prospectId" value={prospect.id} />{control.retryable ? <input type="hidden" name="retryOf" value={audit.latestRun?.id} /> : null}<button type="submit" className="button primary" disabled={!canAudit}>{control.label}</button></form>
       </div>
       {!isAuditEligible(prospect) ? <p className="muted">Audits require a verified website.</p> : null}
       <div className="field-grid">

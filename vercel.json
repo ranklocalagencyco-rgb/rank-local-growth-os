@@ -15,7 +15,8 @@
       "feat/sprint-8-inbound": false,
       "feat/sprint-9-pipeline": false,
       "feat/sprint-10-operations": false,
-      "fix/sprint-10-emergency-pause": false
+      "fix/sprint-10-emergency-pause": false,
+      "fix/atomic-run-requests": false
     }
   }
 }

@@ -583,6 +583,14 @@ export type Database = {
 		};
 		Views: Record<string, never>;
 		Functions: {
+      enqueue_run_request: {
+        Args: {
+          p_workspace_id: string; p_owner_id: string; p_kind: "discovery.run" | "audit.run";
+          p_target_id: string; p_run_id: string; p_activity_id: string; p_trace_id: string;
+          p_details: Record<string, unknown>;
+        };
+        Returns: { job: JobRow; deduplicated: boolean };
+      };
       inbox_step: {
         Args: { p_workspace_id:string; p_owner_id:string; p_op:string; p_expected:string|null;
           p_next:import("@/mail/recovery").Position|import("@/mail/provider").Cursor|null;

@@ -347,6 +347,7 @@ Sprint 6 exercises RL-170 with distinct prospects, plus limited counts for RL-17
 ## RL-206 backup/restore test
 ## RL-207 load test
 ## RL-208 queue recovery test
+- RL-006 / RL-007 request creation only. Migration 021 covers atomic discovery and website audit starts, late replay and active-target exclusion. Run the rollback suite in `supabase/tests/021_atomic_run_requests.sql` on disposable PostgreSQL alongside concurrent request and interruption exercises. Provider execution and outbox publication remain separate.
 ## RL-209 outbound emergency kill switch
 ## RL-210 incident runbook
 

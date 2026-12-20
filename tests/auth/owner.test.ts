@@ -43,6 +43,22 @@ const claims = { sub: user, session_id: session, role: "authenticated", is_anony
 const member = { workspace_id: a, user_id: user, status: "active", role: "owner" };
 const active = { id: user, email_confirmed_at: "2026-01-01T00:00:00Z" };
 const rpc = vi.fn();
+const requestId = id(20);
+const requests = () => rpc.mock.calls.filter(([fn]) => fn === "enqueue_run_request").map(([, args]) => args);
+
+// Mock the RPC boundary only. The rollback suite in supabase/tests/021 exercises the writes.
+function requestRpc(name: string, args: Record<string, string>) {
+  if (name === "is_active_owner_session") return { data: true, error: null };
+  if (name !== "enqueue_run_request") throw new Error("Unexpected RPC");
+  const { p_kind: type, p_target_id: target, p_run_id: runId, p_workspace_id: workspace_id } = args;
+  const payload = type === "audit.run" ? { prospectId: target, auditRunId: runId } : { campaignId: target, campaignRunId: runId };
+  return { data: { job: { id: id(90), type, workspace_id, payload, idempotency_key: type + ":" + runId }, deduplicated: false }, error: null };
+}
+
+function refuseRequest(code: string) {
+  rpc.mockImplementation((name: string, args: Record<string, string>) => name === "enqueue_run_request"
+    ? { data: null, error: { code, message: "private database detail" } } : requestRpc(name, args));
+}
 type Row = Record<string, unknown>;
 let rows: Record<string, Row[]>;
 let writes: { table: string; row: Row }[];
@@ -85,7 +101,7 @@ beforeEach(() => {
   mock.signIn.mockResolvedValue({ data: { session: {} } });
   mock.signOut.mockResolvedValue({ error: null });
   mock.admin.mockReturnValue({ from, rpc });
-  rpc.mockResolvedValue({ data: true, error: null });
+  rpc.mockImplementation(requestRpc);
   rows = {
     workspace_users: [member],
     campaigns: [{ id: campaign, workspace_id: a, target_categories: ["Test"], target_locations: ["UK"] }, { id: foreign, workspace_id: b }],
@@ -252,19 +268,21 @@ describe("every business entry point", () => {
     rows.website_audit_runs.unshift({ id: id(50), workspace_id: a, prospect_id: prospect, status: "failed" });
     await expect(runPerformanceAndScoreAction(form({ prospectId: prospect, auditRunId: run }))).rejects.toThrow("error=");
     await expect(requestPerformanceAndScore(prospect)).rejects.toThrow("no completed website audit");
-    await expect(runWebsiteAuditAction(form({ prospectId: prospect, retryOf: run }))).rejects.toThrow("error=");
+    refuseRequest("P2103");
+    await expect(runWebsiteAuditAction(form({ prospectId: prospect, retryOf: run, requestId }))).rejects.toThrow("newer+audit");
     await expect(requestWebsiteAudit(prospect, foreign)).rejects.toThrow("newer audit");
     expect(writes).toEqual([]);
   });
 
   it("queues a fresh audit for an eligible failure but rejects a second request while active", async () => {
     rows.website_audit_runs[0].status = "failed";
-    await expect(runWebsiteAuditAction(form({ prospectId: prospect, retryOf: run }))).rejects.toThrow("notice=");
-    expect(writes.filter(({ table }) => table === "jobs")).toHaveLength(1);
-    rows.website_audit_runs[0].status = "running";
+    await expect(runWebsiteAuditAction(form({ prospectId: prospect, retryOf: run, requestId }))).rejects.toThrow("notice=");
+    expect(requests()).toMatchObject([{ p_kind: "audit.run", p_target_id: prospect, p_details: { retryOf: run } }]);
+    refuseRequest("P2104");
     await expect(requestWebsiteAudit(prospect, run)).rejects.toThrow("not eligible");
+    refuseRequest("P2102");
     await expect(requestWebsiteAudit(prospect)).rejects.toThrow("already queued");
-    expect(writes.filter(({ table }) => table === "jobs")).toHaveLength(1);
+    expect(writes).toEqual([]);
   });
 
   it("does not resubmit active or finished provider work and reads only this prospect's follow-up jobs", async () => {
@@ -285,15 +303,18 @@ describe("every business entry point", () => {
   });
 
   it("uses the verified owner and workspace for creates, requests, events and queued jobs", async () => {
-    const data = form({ name: "Synthetic", displayName: "Synthetic", workspaceId: b, userId: foreign, campaignId: campaign, prospectId: prospect });
+    const data = form({ name: "Synthetic", displayName: "Synthetic", workspaceId: b, userId: foreign, campaignId: campaign, prospectId: prospect, requestId });
     await createCampaignAction(data);
     await createProspectAction(data);
     for (const action of [campaignActions.runDiscoveryAction, runWebsiteAuditAction, runPerformanceAndScoreAction]) {
       await expect(action(data)).rejects.toThrow("notice=");
     }
-    expect(writes.filter(({ table }) => table === "jobs")).toHaveLength(3);
-    expect(writes.filter(({ table }) => table === "activity_events")).toHaveLength(2);
-    expect(writes.filter(({ table }) => table === "domain_events")).toHaveLength(2);
+    expect(requests()).toMatchObject([
+      { p_kind: "discovery.run", p_workspace_id: a, p_owner_id: user, p_target_id: campaign, p_details: { units: 1 } },
+      { p_kind: "audit.run", p_workspace_id: a, p_owner_id: user, p_target_id: prospect, p_details: { domain: "test.invalid" } },
+    ]);
+    expect(writes.filter(({ table }) => table === "jobs")).toHaveLength(1); // Score only
+    expect(writes.filter(({ table }) => ["activity_events", "domain_events"].includes(table))).toEqual([]);
     for (const { table, row } of writes) {
       if (row.job_id) continue;
       expect(row.workspace_id).toBe(a);
@@ -301,5 +322,28 @@ describe("every business entry point", () => {
       if (table === "activity_events") expect(row.actor_id).toBe(user);
       if (table.endsWith("_runs")) expect(row.requested_by).toBe(user);
     }
+  });
+
+  it("keeps the same scoped IDs across a lost response and separates new requests", async () => {
+    await requestDiscoveryRun(campaign, requestId);
+    await requestDiscoveryRun(campaign, requestId);
+    await requestDiscoveryRun(campaign, id(21));
+    await requestWebsiteAudit(prospect, undefined, requestId);
+    const [first, repeat, next, audit] = requests();
+    expect(repeat).toMatchObject({ p_run_id: first.p_run_id, p_activity_id: first.p_activity_id });
+    expect(new Set([first.p_run_id, next.p_run_id, audit.p_run_id]).size).toBe(3);
+    expect(writes).toEqual([]);
+  });
+
+  it("fails closed on invalid receipts, database errors and missing submission IDs", async () => {
+    await expect(campaignActions.runDiscoveryAction(form({ campaignId: campaign }))).rejects.toThrow("error=");
+    await expect(runWebsiteAuditAction(form({ prospectId: prospect, requestId: "bad" }))).rejects.toThrow("error=");
+    expect(requests()).toEqual([]);
+    rpc.mockResolvedValue({ data: true, error: null });
+    await expect(requestDiscoveryRun(campaign)).rejects.toThrow("Unable to confirm");
+    refuseRequest("23514");
+    await expect(requestWebsiteAudit(prospect)).rejects.toThrow("Unable to confirm");
+    await expect(campaignActions.runDiscoveryAction(form({ campaignId: campaign, requestId }))).rejects.toThrow("Unable+to+confirm");
+    expect(writes).toEqual([]);
   });
 });
