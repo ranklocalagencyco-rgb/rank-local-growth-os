@@ -30,3 +30,17 @@
   .pipeline .flow div { padding: 10px 14px; }
   .pipeline .flow strong { font-size: 22px; }
 }
+.pipeline .queue { display: block; margin: 20px 0; }
+.pipeline .queue h2 { padding: 16px 18px; margin: 0; font-size: 18px; }
+.pipeline .queue ol { list-style: none; margin: 0; padding: 0; }
+.pipeline .queue a {
+  display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 12px; align-items: baseline;
+  border-top: 1px solid var(--line); padding: 14px 18px; font-size: 14px; color: var(--ink); text-decoration: none;
+}
+.pipeline .queue a:hover, .pipeline .queue a:focus-visible { background: var(--green-soft); }
+.pipeline .queue strong { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.pipeline .queue .due { color: #903b0c; font-weight: 700; }
+.pipeline .export { display: block; width: fit-content; margin-top: 12px; }
+@media (max-width: 720px) {
+  .pipeline .queue a { grid-template-columns: minmax(0,1fr); gap: 4px; }
+}

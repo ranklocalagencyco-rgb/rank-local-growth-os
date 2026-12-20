@@ -2,7 +2,8 @@ import { requireOwner } from "@/auth/session";
 import { getRuntimeConfig } from "@/config/env";
 import { mailEnabled } from "@/data/mail-writes";
 import { getResearch } from "@/data/research";
-import { parsePipeline, readBoard } from "@/pipeline/model";
+import { readSalesBoard } from "@/pipeline/sales";
+import { parsePipeline } from "@/pipeline/model";
 
 export const results = {
   blocked: "Could not proceed. Check the form, latest reply and qualification.",
@@ -23,8 +24,8 @@ export async function pipeline() {
   if (!mailEnabled()) return null;
   try {
     const args = scope(owner);
-    const { data, error } = await owner.client.rpc("sandbox_board", args);
-    return error || !data ? null : readBoard(data, owner.workspaceId, new Date(), args.p_freshness_days);
+    const { data, error } = await owner.client.rpc("sandbox_sales_board", args);
+    return error || !data ? null : readSalesBoard(data, owner.workspaceId, new Date(), args.p_freshness_days);
   } catch {
     return null;
   }

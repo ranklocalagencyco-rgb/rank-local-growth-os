@@ -1,3 +1,5 @@
+import { callSheet, proposalInputs, readSalesBoard, workList } from "@/pipeline/sales";
+import { parseControl } from "@/pipeline/controls";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pipeline, recordPipeline } from "@/data/pipeline-writes";
 import { safeReturnPath } from "@/domain/workspaces";
@@ -121,5 +123,81 @@ describe("manual transitions", () => {
     expect(await recordPipeline(form())).toBe("unavailable");
     expect(await recordPipeline(form())).toBe("unavailable");
     expect(await pipeline()).toBeNull();
+  });
+});
+
+describe("sales priorities and evidence", () => {
+  const scope = uuid(2);
+  function salesFixture() {
+    const snapshot = sample();
+    const card = snapshot.cards[0];
+    const key = { prospect: card.prospect_id, draft: draftId(card.interest.research), anchor: card.interest.review };
+    const details = { due: "2026-11-08", budget: "", timing: "", decision: "Owner", transcript: "Private transcript", problem: "Missed calls" };
+    const handoff = { ...key, kind: "handoff", due: "2026-11-08T09:00:00Z", details };
+    const won = { ...key, kind: "won", due: null, details: {} };
+    const proposalCard = { ...card, outcome: "proposal", goal: result.goal, notes: result.notes, next_step: result.next };
+    const board = { snapshot: { ...snapshot, cards: [proposalCard] }, held: false, won: 1, lost: 0, actions: [handoff, won] };
+    return { board, handoff, won, key };
+  }
+  it("keeps an overdue next action visible after winning until the owner completes it", () => {
+    const { board, won } = salesFixture();
+    const active = readSalesBoard(board, scope, now, 90);
+    expect(active.metrics.won).toBe(1);
+    expect(workList(active.rows, now)).toMatchObject([{ title: "Review scope", status: "Due" }]);
+    expect(workList(active.rows, new Date("2026-11-08T08:59:59Z"))[0].status).toBe("Scheduled");
+    board.actions.push({ ...won, kind: "done" });
+    expect(workList(readSalesBoard(board, scope, now, 90).rows, now)).toEqual([]);
+  });
+  it("uses evidence in the call sheet and only confirmed fields for proposals", () => {
+    const { board } = salesFixture();
+    const [row] = readSalesBoard(board, scope, now, 90).rows;
+    expect(callSheet(row)).toContain("dedicated contact page");
+    expect(callSheet(row)).toContain("Bangkok");
+    expect(callSheet(row)).not.toContain(result.notes);
+    expect(proposalInputs(row)).toMatchObject({ problem_summary: ["Missed calls"], commercial_notes: [],
+      risks: [], agreed_goals: ["More calls"], commercial_approval_required: true });
+    expect(JSON.stringify([proposalInputs(row),callSheet(row)])).not.toContain("Private transcript");
+  });
+  it("orders overdue work before calls and does not assume a missed call took place", () => {
+    const { board } = salesFixture();
+    const [row] = readSalesBoard(board, scope, now, 90).rows;
+    const call = { ...row, prospectId: uuid(40), start: "2026-11-08T10:00:00Z", result: null, handoff: undefined, closed: undefined };
+    expect(workList([call, row], now).map(i => i.title)).toEqual(["Review scope","Check the call outcome"]);
+    expect(proposalInputs(call)).toBeNull();
+    expect(callSheet({ ...call, start: null })).toBeNull();
+  });
+  it("rejects contradictory states, invalid fields and mismatched or stale actions", () => {
+    const { board, won, handoff } = salesFixture();
+    for (const change of [
+      { held: true }, { lost: 1 }, { actions: [won] }, { actions: [handoff,won,{ ...won,kind: "lost" }] },
+      { actions: [{ ...handoff, due: "2026-11-08T09:01:00Z" }] }, { actions: [{ ...handoff, draft: uuid(55) }] },
+      { actions: [{ ...handoff, details: { ...handoff.details, scope: "x".repeat(401) } }] },
+      { actions: [{ ...handoff, details: { ...handoff.details, price: "binding" } }] },
+    ]) expect(() => readSalesBoard({ ...board, ...change },scope,now,90)).toThrow();
+    const answer = { ...won, kind: "answer", anchor: uuid(55), details: { body: "Stale" } };
+    expect(() => readSalesBoard({ ...board, snapshot: sample(), actions: [answer] },scope,now,90)).toThrow();
+  });
+  it("shows only anonymous counts while held and hides expired research", () => {
+    const { board } = salesFixture();
+    const snapshot = { ...board.snapshot, cards: [{ prospect_id: uuid(1) }] };
+    expect(readSalesBoard({ ...board, snapshot, held: true, actions: [] },scope,now,90)).toMatchObject({
+      rows: [], held: true, paused: 1, metrics: { won: 1 },
+    });
+    expect(readSalesBoard(board,scope,new Date("2027-05-01"),90).rows).toEqual([]);
+  });
+  it("accepts older handoffs and checks summer time in London", () => {
+    const { board, handoff } = salesFixture();
+    const details = { budget: "", timing: "", decision: "", transcript: "", due: "2027-07-01" };
+    const summer = { ...handoff, details, due: "2027-07-01T08:00:00Z" };
+    expect(readSalesBoard({ ...board, actions: [summer], won: 0 },scope,now,90).rows[0].handoff?.details).toEqual(details);
+    const fields = new FormData();
+    for (const [key,value] of Object.entries({ ...details, kind: "handoff", anchor: ids.reviewId })) fields.set(key,value);
+    expect(parseControl(fields)?.kind).toBe("handoff");
+    fields.set("risks","x".repeat(401));
+    expect(parseControl(fields)).toBeNull();
+  });
+  it.each([{ minutes: 7 }, { meeting: null }, { notes: "unexpected" }])("rejects incomplete meeting data %j", change => {
+    const data = sample();
+    expect(() => readBoard({ ...data, cards: [{ ...data.cards[0], ...change }] },scope,now,90)).toThrow();
   });
 });

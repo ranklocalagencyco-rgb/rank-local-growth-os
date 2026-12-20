@@ -12,7 +12,8 @@
       "review/staging-sprints-5-6": false,
       "feat/sprints-7-10": false,
       "feat/production-integration": false,
-      "feat/sprint-8-inbound": false
+      "feat/sprint-8-inbound": false,
+      "feat/sprint-9-pipeline": false
     }
   }
 }

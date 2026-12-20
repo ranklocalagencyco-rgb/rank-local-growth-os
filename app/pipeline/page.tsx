@@ -5,8 +5,7 @@ import { pipeline, results } from "@/data/pipeline-writes";
 import { meetingTime, rate } from "@/pipeline/model";
 import { FormSubmit } from "@/ui/form-submit";
 import { FollowThrough } from "./follow-through";
-import { actionsLog } from "@/data/control-writes";
-import type { OwnerAction } from "@/pipeline/controls";
+import { callSheet, workList } from "@/pipeline/sales";
 import { saveStep } from "./actions";
 import "./pipeline.css";
 
@@ -45,6 +44,7 @@ function Keys({ row, kind }: { row: Row; kind: "open" | "meet" | "result" }) {
 function Brief({ row }: { row: Row }) {
   const info = row.content.research_json;
   const b = row.brief;
+  const sheet = callSheet(row);
   if (!b || !row.start) return null;
   return <>
     <div className="clock">
@@ -53,6 +53,8 @@ function Brief({ row }: { row: Row }) {
       <span>{row.minutes} min · entered in {row.zone}</span>
     </div>
     <h3>Pre-call brief</h3>
+    {sheet && <a className="primary-link" download={"call-"+row.prospectId+".txt"}
+      href={"data:text/plain;charset=utf-8,"+encodeURIComponent(sheet)}>Download private call brief ↓</a>}
     {row.meetingReply !== row.reply && <p>Reply at booking · “{row.meetingReply}”</p>}
     <p>{info.strength} {info.summary}</p>
     <p>{info.observation}</p>
@@ -106,26 +108,39 @@ function Action({ row }: { row: Row }) {
   </details>;
 }
 
-function Card({ row, log }: { row: Row; log:OwnerAction[] }) {
+function Queue({ rows }: { rows: Row[] }) {
+  const work = workList(rows, new Date());
+  if (!work.length) return null;
+  return <nav className="panel queue" aria-label="Next actions">
+    <h2>Next actions · {work.length}</h2>
+    <ol>{work.map(item => <li key={item.id}>
+      <a href={"#p-" + item.id}>
+        <strong>{item.name}</strong><span>{item.title}</span>
+        <span className={item.rank===0 ? "due" : ""}>{item.status}
+          {"when" in item && <> · <time dateTime={item.when}>{meetingTime(item.when,"Europe/London")} UK</time></>}
+        </span>
+      </a>
+    </li>)}</ol>
+  </nav>;
+}
+
+function Card({ row }: { row: Row }) {
   return <article className="panel deal" id={"p-" + row.prospectId}>
     <div className="eyebrow">{row.content.research_json.offerName}</div>
     <h3><Link className="primary-link" href={"/prospects/" + row.prospectId}>{row.name} ↗</Link>{row.city && " · " + row.city}</h3>
     <p>“{row.reply}” · Reviewed as positive</p>
-    <Brief row={row} />
+    {row.result ? <details><summary>View call brief</summary><Brief row={row} /></details> : <Brief row={row} />}
     <Action row={row} />
-    <FollowThrough row={row} log={log} />
+    <FollowThrough row={row} />
   </article>;
 }
 
 export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ result?: string }> }) {
   if (!mailEnabled()) notFound();
-  const [snapshot,log]=await Promise.all([pipeline(),actionsLog()]);
-  const board=snapshot && log ? {...snapshot,metrics:{...snapshot.metrics,
-    won:snapshot.metrics.won+log.filter(a=>a.kind==="won").length,
-    lost:snapshot.metrics.lost+log.filter(a=>a.kind==="lost").length}} : null;
+  const board = await pipeline();
   const { result } = await searchParams;
   const message = typeof result === "string" && Object.hasOwn(results, result) ? results[result as keyof typeof results] : null;
-  const stages = ["Ready to review", "Awaiting a meeting", "Meeting briefs", "Call outcomes"];
+  const stages = ["Ready to review", "Awaiting a meeting", "Meeting briefs", "Proposals", "Won", "Lost"];
   return <main className="page-shell pipeline">
     <Link className="back-link" href="/mail-sandbox">← Test inbox</Link> · <Link className="back-link" href="/operations">Operations</Link>
     <div className="page-heading"><div><div className="eyebrow">Local simulation · Sending disabled</div>
@@ -133,15 +148,21 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
       <p>Record fictional meetings and prepare for calls. No invitations, reminders or calendar updates.</p>
     </div></div>
     {message && <div className="notice" role="status">{message}</div>}
-    {!board ? <p role="alert">Pipeline unavailable. Check the sandbox workspace, migration 016 and the 100-prospect review limit.</p> : <>
+    {!board ? <p role="alert">Pipeline unavailable. Check the sandbox workspace, migration 019 and the 100-prospect review limit.</p> : <>
       <Measures metrics={board.metrics} />
-      {board.paused > 0 && <p className="notice warning">{board.paused} paused. Check the latest response, suppression and evidence in the inbox before proceeding.</p>}
-      {!board.rows.length && <p className="empty-state">No active opportunities. Confirm a positive reply in the <Link className="primary-link" href="/mail-sandbox">test inbox</Link> to begin.</p>}
+      {board.held && <p className="notice warning" role="status">Inbox review pending. Meetings, briefs and decisions are paused until the full inbox check is acknowledged.</p>}
+      <Queue rows={board.rows} />
+      {!board.held && board.paused > 0 && <p className="notice warning">{board.paused} paused. Check the latest response, suppression and evidence in the inbox before proceeding.</p>}
+      {!board.held && !board.paused && !board.rows.length && <p className="empty-state">No active opportunities. Confirm a positive reply in the <Link className="primary-link" href="/mail-sandbox">test inbox</Link> to begin.</p>}
       {stages.map((stage, index) => {
-        const rows = board.rows.filter(r => (r.result ? 3 : r.meeting ? 2 : r.opportunity ? 1 : 0) === index);
+        const rows = board.rows.filter(r => {
+          const outcome = r.closed ?? r.result?.outcome;
+          const lane = outcome === "lost" ? 5 : outcome === "won" ? 4 : r.result ? 3 : r.meeting ? 2 : r.opportunity ? 1 : 0;
+          return lane === index;
+        });
         return rows.length ? <section className="lane" key={stage}>
           <h2>{stage} · {rows.length}</h2>
-          {rows.map(row => <Card key={row.prospectId} row={row} log={log??[]} />)}
+          {rows.map(row => <Card key={row.prospectId} row={row} />)}
         </section> : null;
       })}
     </>}

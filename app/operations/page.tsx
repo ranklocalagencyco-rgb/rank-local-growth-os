@@ -25,7 +25,7 @@ export default async function Operations({searchParams}:{searchParams:Promise<{r
         <button type="submit">{paused?"Resume local simulations":"Pause simulations"}</button>
       </form>
     </section> : <p role="alert">Pause status unavailable. Check database access before continuing.</p>}
-    {data ? <Report data={data}/> : <p role="alert">Figures unavailable. Check local migration 016 and workspace limits.</p>}
+    {data ? <Report data={data}/> : <p role="alert">Figures unavailable. Check local migration 019 and workspace limits.</p>}
   </main>;
 }
 

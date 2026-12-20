@@ -45,7 +45,7 @@ const card = z.strictObject({
   prospect_id: id,
   interest: z.strictObject({ review: id, reply: replyKey, research: researchSnapshotSchema }),
   meeting_reply: replyKey.nullable(), opportunity: id.nullable(), meeting: id.nullable(), start_at: z.iso.datetime({ offset: true }).nullable(),
-  timezone: zone.nullable(), minutes: z.number().int().nullable(), brief_version: z.literal("brief/v1").nullable(),
+  timezone: zone.nullable(), minutes: z.union([z.literal(15), z.literal(30), z.literal(45), z.literal(60)]).nullable(), brief_version: z.literal("brief/v1").nullable(),
   outcome: outcome.nullable(), goal: note(400).nullable(), notes: note(1200).nullable(), next_step: note(240).nullable(),
 });
 const board = z.strictObject({
@@ -67,6 +67,8 @@ export function readBoard(data: unknown, workspace: string, now: Date, days: num
     if (!input || state.review?.decision !== "approved_internal" || state.review.draft_id !== draft || !matchesDraft(state, input)) return [];
     const content = renderDraft(input, state);
     const reply = fixtures[c.interest.reply.slice(6) as keyof typeof fixtures];
+    if (!c.meeting && (c.meeting_reply || c.start_at || c.minutes || c.timezone || c.brief_version)) throw new Error("Orphan meeting details");
+    if (!c.outcome && (c.goal || c.notes || c.next_step)) throw new Error("Orphan call details");
     if (c.meeting && (!c.meeting_reply || !c.opportunity || !c.start_at || !c.minutes || !c.timezone || !c.brief_version)) throw new Error("Incomplete meeting");
     if (c.outcome && (!c.meeting || !c.goal || !c.notes || !c.next_step)) throw new Error("Incomplete result");
     return [{

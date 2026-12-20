@@ -24,7 +24,7 @@ function Thread({ first, events, due, available }: { available:boolean; first: E
   const stopped = events.some(e => stopsSequence(e.kind, e.intent));
   const follow = events.find(e => e.kind === "follow");
   const latest = events.filter(e => e.kind === "reply" && e.intent !== "system").at(-1);
-  const canOpen = latest && latest.intent !== "negative" && latest.intent !== "later"
+  const canOpen = available && latest && latest.intent !== "negative" && latest.intent !== "later"
     && !events.some(e => hardStop(e.intent) || e.kind === "stop");
   const choices = Object.entries(fixtures).filter(([key]) => !events.some(e => e.event_key === "reply:" + key));
   const objection = events.some(e => e.intent === "complaint" || e.intent === "unsubscribe");

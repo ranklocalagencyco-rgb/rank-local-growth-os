@@ -598,6 +598,7 @@ export type Database = {
 			record_owner_action: {
         Args: BoardScope & {p_kind:string; p_anchor:string|null; p_values:Record<string,string>}; Returns:string;
       };
+      sandbox_sales_board: { Args: BoardScope; Returns: Record<string, unknown> | null };
       sandbox_board: { Args: BoardScope; Returns: Record<string, unknown> | null };
 			sandbox_interest: {
 				Args: { p_workspace_id: string; p_prospect_id: string; p_freshness_days: number };

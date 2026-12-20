@@ -455,3 +455,7 @@ Local split runtime implemented for synthetic audits. Require isolated Supabase 
 ### Sprint 8 · RL-130–137 and RL-140, migration 018
 
 Synthetic resync persists the remaining message references. Each objection is committed before removing its reference. Superseded positive replies leave the review queue. Starting replacement consent clears the previous grant and both exchanges and refreshes recheck the owner revision before profile access. See MAILBOX_INTEGRATION.md for the boundaries. Real inboxes, provider thread mapping, classifier evaluation on representative messages, deletion handling, hosted credentials and sending remain open.
+
+### Sprint 9 · RL-150–159, migration 019
+
+The local pipeline adds a prioritised owner queue, separate proposal and closed stages, evidence-backed call sheets, optional structured notes and private text and JSON proposal inputs. Inbox recovery pauses all sales progression through final review. See [the sales board contract](DATA_MODEL_AND_API.md#sprint-9-local-sales-board). One fixed meeting per rehearsal. Calendar integration, recording ingestion, rescheduling, external delivery and hosted acceptance remain outside this local slice.
