@@ -25,6 +25,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -32,6 +33,17 @@ describe.each([["GET", GET], ["POST", POST]] as const)("machine-only %s", (metho
   function request(authorization: string) {
     return new NextRequest(url, { method, headers: { authorization, cookie: userCookie, "x-worker-id": "test" } });
   }
+
+  it("never runs jobs on the web tier even with a correct bearer", async () => {
+    for (const mode of ["web", "private-node", "integrated"]) {
+      vi.stubEnv("JOB_RUNTIME", mode);
+      if (mode === "integrated") vi.stubGlobal("WebSocketPair", class {});
+      const response = await handle(request("Bearer " + machine));
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+    }
+    expect(runJobBatch).not.toHaveBeenCalled();
+  });
 
   it("rejects cookie-only, malformed and wrong credentials without claiming work", async () => {
     for (const header of ["", machine, "Bearer other", "Bearer " + "a".repeat(machine.length), "Bearer " + "é".repeat(machine.length)]) {

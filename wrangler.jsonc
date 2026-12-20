@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "growth-os-local",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "SEND_MODE": "disabled",
+    "APP_ENV": "local",
+    "PERFORMANCE_PROVIDER": "none",
+    "JOB_RUNTIME": "web"
+  },
+  "env": {
+    "staging": {
+      "name": "rank-local-growth-os-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "assets": {
+        "directory": ".open-next/assets",
+        "binding": "ASSETS"
+      },
+      "vars": {
+        "SEND_MODE": "disabled",
+        "APP_ENV": "staging",
+        "PERFORMANCE_PROVIDER": "none",
+        "JOB_RUNTIME": "web"
+      }
+    }
+  }
+}

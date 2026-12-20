@@ -1113,3 +1113,7 @@ operational_log
 Retention behavior is configuration/policy driven.
 
 This is essential for a system combining Google-origin content, public web content, contact data and email.
+
+### Isolated staging and the job API
+
+The split runtime adds no schema changes. Migrations 014 and 015 belong to the local sandbox. A failed expiry RPC stops the private process before job claim. The web Worker can enqueue work through owner actions. GET and POST on /api/jobs/run return a private, non-cacheable 503 on Workers and in either split runtime, including with valid bearer credentials. The private batch executable calls runJobBatch directly using the existing PostgreSQL queue, recovery, leases, purge and idempotency rules. One invocation can claim at most one job across all workspaces in the isolated database. Never connect this tool to a shared project.

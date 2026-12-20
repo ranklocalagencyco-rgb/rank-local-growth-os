@@ -7,3 +7,8 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 supabase/.temp/
+
+# Local Workers preview
+.open-next/
+.wrangler/
+.dev.vars*

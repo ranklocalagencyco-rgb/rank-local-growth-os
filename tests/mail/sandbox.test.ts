@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { classifyFixture, fixtures, parseMailForm, stopsSequence } from "@/mail/sandbox";
+import { pipeline, recordPipeline } from "@/data/pipeline-writes";
 import { mailbox, mailEnabled, recordMail } from "@/data/mail-writes";
 
 const mocks = vi.hoisted(() => ({ owner: vi.fn(), research: vi.fn(), rpc: vi.fn() }));
@@ -53,9 +54,30 @@ describe("owner-only simulation", () => {
     mocks.research.mockReset().mockResolvedValue({ status: "approved_internal", id: draftId });
   });
   afterEach(() => vi.unstubAllEnvs());
+  it("rejects an incomplete staging target before any simulation", async () => {
+    vi.stubEnv("APP_ENV", "staging");
+    expect(() => mailEnabled()).toThrow("Isolated staging target required");
+    await expect(recordMail(form())).rejects.toThrow("Isolated staging target required");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+  it.each(["web", "private-node"])("blocks mail and meetings on valid staging %s even with fixtures on", async (runtime) => {
+    vi.stubEnv("APP_ENV", "staging");
+    vi.stubEnv("JOB_RUNTIME", runtime);
+    vi.stubEnv("STAGING_SUPABASE_REF", "s".repeat(20));
+    vi.stubEnv("PRODUCTION_SUPABASE_REF", "p".repeat(20));
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://" + "s".repeat(20) + ".supabase.co");
+    vi.stubEnv("AUDIT_FIXTURE_ORIGIN", "https://sample.example");
+    vi.stubEnv("PERFORMANCE_PROVIDER", "none");
+    expect(mailEnabled()).toBe(false);
+    expect(await mailbox()).toBeNull();
+    expect(await recordMail(form())).toBe("blocked");
+    expect(await pipeline()).toBeNull();
+    expect(await recordPipeline(form({ kind: "open", reviewId: parentId }))).toBe("blocked");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
 
   it.each([
-    ["MAIL_FIXTURES", "off"], ["APP_ENV", "staging"], ["APP_ENV", "production"],
+    ["MAIL_FIXTURES", "off"], ["APP_ENV", "production"],
     ["SEND_MODE", "sandbox"], ["SEND_MODE", "live"], ["APP_URL", "https://app.example.invalid"],
     ["NEXT_PUBLIC_SUPABASE_URL", "http://localhost.example.invalid"], ["NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1@remote.invalid"],
   ])("blocks %s=%s", async (key, val) => {

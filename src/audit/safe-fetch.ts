@@ -67,6 +67,8 @@ export type FetchLike = (url: string, init: FetchLikeInit) => Promise<FetchLikeR
 export type HostLookup = (hostname: string) => Promise<string[]>;
 
 export type SafeFetcherOptions = {
+  /** Isolated tests may further restrict every hop, including sitemap requests. */
+  allowedOrigin?: string;
   fetchImpl?: FetchLike;
   lookup?: HostLookup;
   timeoutMs?: number;
@@ -109,6 +111,7 @@ function isHtmlContentType(contentType: string | null): boolean {
 }
 
 export class SafeFetcher {
+  private readonly allowedOrigin?: string;
   private readonly fetchImpl: FetchLike;
   private readonly lookup: HostLookup;
   private readonly timeoutMs: number;
@@ -119,6 +122,7 @@ export class SafeFetcher {
   private agent: Agent | null = null;
 
   constructor(options: SafeFetcherOptions = {}) {
+    this.allowedOrigin = options.allowedOrigin;
     this.lookup = options.lookup ?? defaultLookup;
     this.timeoutMs = options.timeoutMs ?? 10_000;
     this.maxRedirects = options.maxRedirects ?? 5;
@@ -201,6 +205,9 @@ export class SafeFetcher {
     for (let hop = 0; hop <= this.maxRedirects; hop += 1) {
       const invalid = validateAuditUrl(current);
       if (invalid) return finish({ reason: invalid, finalUrl: hop === 0 ? null : current.toString() });
+      if (this.allowedOrigin !== undefined && current.origin !== this.allowedOrigin) {
+        return finish({ reason: "blocked_host" });
+      }
       if (options.sameSiteDomain && hop > 0 && normalizeDomain(current.toString()) !== options.sameSiteDomain) {
         return finish({ reason: "redirect_off_site", finalUrl: current.toString() });
       }

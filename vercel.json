@@ -7,7 +7,9 @@
       "feat/sprint-3-qualification-ranking": false,
       "feat/sprint-4-research-drafts": false,
       "feat/sprint-5-mail-sandbox": false,
-      "feat/sprint-6-meeting-brief": false
+      "feat/sprint-6-meeting-brief": false,
+      "fix/isolated-audit-staging": false,
+      "review/staging-sprints-5-6": false
     }
   }
 }

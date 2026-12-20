@@ -9,13 +9,17 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "worker": "node --env-file-if-exists=.env.local scripts/worker.mjs"
+    "worker": "node --env-file-if-exists=.env.local scripts/worker.mjs",
+    "batch:build": "esbuild scripts/private-batch.ts --platform=node --target=node24 --bundle --packages=external --alias:server-only=./node_modules/next/dist/compiled/server-only/empty.js --outfile=out/private-batch.cjs",
+    "batch:once": "node out/private-batch.cjs",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "wrangler dev --local --ip 127.0.0.1"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.116.0",
     "cheerio": "^1.2.0",
-    "next": "^15.5.3",
+    "next": "15.5.31",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "undici": "^8.10.2",
@@ -24,12 +28,15 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
     "@eslint/js": "^9.35.0",
+    "@opennextjs/cloudflare": "1.21.2",
     "@types/node": "^24.3.0",
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
+    "esbuild": "0.28.2",
     "eslint": "^9.35.0",
     "eslint-config-next": "^15.5.3",
     "typescript": "^5.9.2",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "wrangler": "4.176.0"
   }
 }

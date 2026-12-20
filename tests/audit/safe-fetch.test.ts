@@ -158,3 +158,19 @@ describe("SafeFetcher", () => {
     expect(lookup).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("isolated HTTPS origin", () => {
+  it("restricts direct requests and each redirect before DNS, even on the same site", async () => {
+    const lookup = vi.fn(publicLookup);
+    const fetchImpl = fakeFetch({
+      "https://example.com/": { status: 302, headers: { location: "https://www.example.com/" } },
+    });
+    const fetcher = new SafeFetcher({ allowedOrigin: "https://example.com", lookup, fetchImpl });
+    for (const url of ["http://example.com/", "https://other.example/", "https://example.com/"]) {
+      expect((await fetcher.fetch(url)).reason).toBe("blocked_host");
+    }
+    expect(lookup).toHaveBeenCalledExactlyOnceWith("example.com");
+    expect(fetchImpl.calls).toEqual(["https://example.com/"]);
+    await fetcher.close();
+  });
+});

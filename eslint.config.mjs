@@ -5,7 +5,7 @@ const compat = new FlatCompat({ baseDirectory: import.meta.dirname });
 const eslintConfig = [
 	...compat.extends("next/core-web-vitals"),
 	{
-		ignores: [".next/**", "node_modules/**"],
+		ignores: [".next/**", ".open-next/**", ".wrangler/**", "node_modules/**"],
 	},
 ];
 

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { getRuntimeConfig, isWebWorker } from "@/config/env";
 import { getServerSecrets } from "@/config/server-env";
 import { runJobBatch } from "@/jobs/app-registry";
 
@@ -28,6 +29,7 @@ function bounded(value: string | null, fallback: number, min: number, max: numbe
 // This is a machine operation across the queue. An owner cookie never authorises it.
 async function handle(request: NextRequest): Promise<NextResponse> {
   try {
+    if (isWebWorker() || getRuntimeConfig().jobRuntime !== "integrated") return reply({ error: "Unavailable" }, 503);
     const secret = getServerSecrets().jobRunnerSecret;
     if (!secret) return reply({ error: "Unavailable" }, 503);
     if (!authorised(request, secret)) return reply({ error: "Unauthorized" }, 401);

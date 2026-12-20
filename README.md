@@ -148,3 +148,7 @@ Google Places cost control (two-stage discovery): Google bills each Places reque
 Provider retention (both providers): Google place IDs are kept as durable source references in `prospect_source_refs` with the originating provider; all other candidate content carries `expires_at` and is cleared by `purge_expired_discovery_content()` (run automatically at the start of every job batch). Ranking observations are retained. Names alone never merge prospects; name-and-locality collisions are flagged `ambiguous` for review.
 
 Website states: `verified_website`, `unverified` (URL known but not confirmed), `likely_no_website` (single negative signal), `verified_no_website` (two independent negative sources or operator confirmation). The discovery provider is selected with `DISCOVERY_PROVIDER` and implemented behind `src/discovery/provider.ts`.
+
+## Isolated crawler staging
+
+See [the staging procedure](docs/ISOLATED_STAGING.md). The Cloudflare application queues work. A private Node 24 process executes one job per manual invocation. It never listens for HTTP. The legacy polling command and machine endpoint belong to the integrated Node environment only. Do not run them in staging.

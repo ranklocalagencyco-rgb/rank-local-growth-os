@@ -3,6 +3,10 @@ import { z } from "zod";
 const runtimeConfigSchema = z.object({
   nodeEnv: z.enum(["development", "test", "production"]).default("development"),
   appEnv: z.enum(["local", "staging", "production"]).default("local"),
+  jobRuntime: z.enum(["integrated", "web", "private-node"]).default("integrated"),
+  stagingRef: z.string().regex(/^[a-z]{20}$/).optional(),
+  productionRef: z.string().regex(/^[a-z]{20}$/).optional(),
+  auditFixtureOrigin: z.string().url().optional(),
   qualificationFreshnessDays: z.coerce.number().int().min(1).max(365).default(90),
   mailFixtures: z.enum(["off", "on"]).default("off"),
   sendMode: z.enum(["disabled", "sandbox", "live"]).default("disabled"),
@@ -56,7 +60,11 @@ function optionalEnvironmentValue(value: string | undefined): string | undefined
 export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
 
 export function parseRuntimeConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
-  return runtimeConfigSchema.parse({
+  const config = runtimeConfigSchema.parse({
+    jobRuntime: environment.JOB_RUNTIME,
+    stagingRef: optionalEnvironmentValue(environment.STAGING_SUPABASE_REF),
+    productionRef: optionalEnvironmentValue(environment.PRODUCTION_SUPABASE_REF),
+    auditFixtureOrigin: optionalEnvironmentValue(environment.AUDIT_FIXTURE_ORIGIN),
     nodeEnv: environment.NODE_ENV,
     appEnv: environment.APP_ENV,
     mailFixtures: environment.MAIL_FIXTURES,
@@ -85,6 +93,33 @@ export function parseRuntimeConfig(environment: NodeJS.ProcessEnv = process.env)
     performanceMaxRequestsPerRun: optionalEnvironmentValue(environment.PERFORMANCE_MAX_REQUESTS_PER_RUN),
     performanceRequestTimeoutMs: optionalEnvironmentValue(environment.PERFORMANCE_REQUEST_TIMEOUT_MS),
   });
+  // Independent deployment inputs must agree before constructing Auth or database clients.
+  const { appEnv, jobRuntime, stagingRef, productionRef, supabaseUrl, auditFixtureOrigin } = config;
+  if (appEnv === "staging") {
+    if (jobRuntime === "integrated" || !stagingRef || !productionRef || stagingRef === productionRef ||
+        supabaseUrl !== "https://" + stagingRef + ".supabase.co") {
+      throw new Error("Isolated staging target required");
+    }
+  } else if (stagingRef || productionRef) {
+    throw new Error("Staging references require staging mode");
+  }
+  if (jobRuntime === "private-node") {
+    const localOnly = appEnv === "local" && supabaseUrl && /^http:\/\/127\.0\.0\.1:\d+$/.test(supabaseUrl);
+    if (appEnv !== "staging" && !localOnly) throw new Error("Private batch target refused");
+    if (!auditFixtureOrigin || !auditFixtureOrigin.startsWith("https://") || new URL(auditFixtureOrigin).origin !== auditFixtureOrigin) {
+      throw new Error("An exact HTTPS test origin is required");
+    }
+  }
+  if ((appEnv === "staging" || jobRuntime === "private-node") &&
+      (config.sendMode !== "disabled" || config.performanceProvider !== "none")) {
+    throw new Error("Disable sending and performance providers");
+  }
+  return config;
+}
+
+/** Workers can emulate node:process but lack the pinned Node TLS transport. */
+export function isWebWorker() {
+  return "WebSocketPair" in globalThis || globalThis.navigator?.userAgent === "Cloudflare-Workers";
 }
 
 export function getRuntimeConfig(): RuntimeConfig {

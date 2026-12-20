@@ -435,3 +435,7 @@ V1 is done when Rank Local can operate this loop without spreadsheets:
 12. track funnel from discovered to meeting/won.
 
 Anything outside that loop is secondary.
+
+### S1-09 — Hosted staging remains open
+
+Local split runtime implemented for synthetic audits. Require isolated Supabase migration history, private Cloudflare access, controlled HTTPS transport, restart, duplicate delivery, session revocation, cross-workspace evidence, restore and usage checks on hosted infrastructure before any hosted change. The mail and meeting exercises remain local. See ISOLATED_STAGING.md.

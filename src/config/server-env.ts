@@ -27,7 +27,7 @@ export function parseServerSecrets(environment: NodeJS.ProcessEnv = process.env)
     throw new Error("Server secrets must not be accessed from browser code");
   }
 
-  return serverSecretsSchema.parse({
+  const secrets = serverSecretsSchema.parse({
     workspaceId: optionalEnvironmentValue(environment.WORKSPACE_ID),
     supabaseServiceRoleKey: optionalEnvironmentValue(environment.SUPABASE_SERVICE_ROLE_KEY),
     dataForSeoLogin: optionalEnvironmentValue(environment.DATAFORSEO_LOGIN),
@@ -36,6 +36,11 @@ export function parseServerSecrets(environment: NodeJS.ProcessEnv = process.env)
     pageSpeedApiKey: optionalEnvironmentValue(environment.PAGESPEED_API_KEY),
     jobRunnerSecret: optionalEnvironmentValue(environment.JOB_RUNNER_SECRET),
   });
+  if ((environment.APP_ENV === "staging" || environment.JOB_RUNTIME === "private-node") &&
+      (secrets.dataForSeoLogin || secrets.dataForSeoPassword || secrets.googlePlacesApiKey || secrets.pageSpeedApiKey || secrets.jobRunnerSecret)) {
+    throw new Error("External provider and HTTP runner credentials are forbidden in isolated tests");
+  }
+  return secrets;
 }
 
 export function getServerSecrets(): ServerSecrets {
