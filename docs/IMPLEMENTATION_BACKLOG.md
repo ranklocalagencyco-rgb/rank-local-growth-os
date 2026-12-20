@@ -439,3 +439,11 @@ Anything outside that loop is secondary.
 ### S1-09 — Hosted staging remains open
 
 Local split runtime implemented for synthetic audits. Require isolated Supabase migration history, private Cloudflare access, controlled HTTPS transport, restart, duplicate delivery, session revocation, cross-workspace evidence, restore and usage checks on hosted infrastructure before any hosted change. The mail and meeting exercises remain local. See ISOLATED_STAGING.md.
+
+## Sprints 7–10 · local milestone, migration 016
+
+- RL-110–119. OAuth and Gmail request contracts tested with injected responses. Health, scheduled review windows, campaign caps and transaction vetoes. Live callback, durable grants, approved production transport and reconciliation of uncertain deliveries remain open.
+- RL-130–140. History delta pages, durable synthetic cursor, opt-out priority, classification examples and editable internal reply approval. Live MIME ingestion, full resync after a stale history ID, representative evaluation and live reply sending remain open.
+- RL-150–159. Proposal handoff, optional transcript field, downloadable brief, task completion and win/loss transition. One meeting per rehearsal. No external calendar, recording upload or automated execution.
+- RL-170–179. Private conversion segments, costs, draft and reply counts, job map by type, incomplete-sync hold and alerts in the app. No autonomous notifications. No costs inferred for unmetered providers.
+- RL-200–210. Local permission, rollback, stop, concurrency and restore checks. See SALES_OPERATIONS.md. Hosted recovery, retention policy, production provider reviews and production load acceptance remain open. Public report links remain deferred.

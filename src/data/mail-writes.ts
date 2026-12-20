@@ -15,6 +15,12 @@ export const outcomes = {
   blocked: "Action blocked. Check the fixture, qualification and current approval.",
   unchanged: "Already recorded. Nothing changed.",
   stopped: "Follow-ups have stopped for this conversation.",
+  conflict: "A different follow-up review is already planned.",
+  inactive: "A linked campaign has been paused or completed.",
+  syncing: "Inbox sync incomplete. Resolve the last page before another simulation.",
+  paused: "The owner paused all simulations. Replies and opt-outs remain available.",
+  early: "The planned review opens on the due date, weekdays 09:00 to 17:00 UK time.",
+  campaign: "The campaign has reached its daily limit.",
   limit: "The workspace has reached its daily limit of ten simulations.",
   unavailable: "Result unconfirmed. Refresh the log before retrying the same action.",
 } as const;
@@ -36,6 +42,11 @@ export async function recordMail(form: FormData): Promise<keyof typeof outcomes>
       p_intent: action.kind === "reply" ? classifyFixture(fixtures[action.fixture]) : action.kind === "review" ? action.intent : null,
       p_freshness_days: getRuntimeConfig().qualificationFreshnessDays,
     });
+    if (error?.code==="P7014") return "syncing";
+    if (error?.code==="P7013") return "inactive";
+    if (error?.code==="P7010") return "paused";
+    if (error?.code==="P7011") return "early";
+    if (error?.code==="P7012") return "campaign";
     if (error || !data || !Object.hasOwn(outcomes, data)) return "unavailable";
     return data as keyof typeof outcomes;
   } catch {

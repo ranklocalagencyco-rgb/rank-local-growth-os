@@ -569,12 +569,18 @@ export type Database = {
 			sandbox_opportunities: TableDefinition<SandboxOpportunity>;
 			sandbox_meetings: TableDefinition<SandboxMeeting>;
 			sandbox_call_results: TableDefinition<SandboxCallResult>;
+			owner_actions: TableDefinition<import("@/pipeline/controls").OwnerAction>;
 			sandbox_mail_events: TableDefinition<SandboxMailEvent>;
 			prospect_draft_reviews: TableDefinition<DraftReview>;
 		};
 		Views: Record<string, never>;
 		Functions: {
-			sandbox_board: { Args: BoardScope; Returns: Record<string, unknown> | null };
+      mail_checkpoint: { Args: { p_workspace_id:string; p_owner_id:string; p_op:string; p_cursor:import("@/mail/provider").Cursor; p_next:import("@/mail/provider").Cursor|null; p_thread:string|null; p_message:string|null; p_intent:string|null }; Returns:string };
+      owner_metrics: { Args: { p_workspace_id:string; p_owner_id:string }; Returns:Record<string,unknown>|null };
+			record_owner_action: {
+        Args: BoardScope & {p_kind:string; p_anchor:string|null; p_values:Record<string,string>}; Returns:string;
+      };
+      sandbox_board: { Args: BoardScope; Returns: Record<string, unknown> | null };
 			sandbox_interest: {
 				Args: { p_workspace_id: string; p_prospect_id: string; p_freshness_days: number };
 				Returns: Record<string, unknown> | null;

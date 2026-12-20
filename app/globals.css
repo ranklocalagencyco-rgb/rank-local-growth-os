@@ -211,3 +211,13 @@ h1, h2, h3, .brand, .stat strong { font-family: 'Space Grotesk', system-ui, sans
   .mail-thread label, .mail-thread .button { width: 100%; }
   .mail-thread select { font-size: 1rem; }
 }
+
+@media (max-width: 700px) {
+  .start-table table,.campaign-list table {min-width:0;table-layout:fixed}
+  .start-table tr,.campaign-list tr {display:grid;padding:14px;border-bottom:1px solid var(--line)}
+  .start-table td,.campaign-list td {padding:5px 0;border:0;overflow-wrap:anywhere}
+  .campaign-list thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .campaign-list td[data-label] {display:grid;grid-template-columns:94px minmax(0,1fr);align-items:center}
+  .campaign-list td[data-label]::before {content:attr(data-label);color:#526057;font-size:12px}
+  .campaign-list .status-pill {justify-self:start}
+}

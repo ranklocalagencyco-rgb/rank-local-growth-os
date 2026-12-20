@@ -1,0 +1,26 @@
+.ops {display:grid;gap:18px;overflow-wrap:anywhere}
+.ops nav {flex-wrap:wrap;gap:12px 22px;margin-bottom:14px}
+.ops nav a {color:var(--green)}
+.ops .panel {padding:clamp(16px,3vw,28px)}
+.ops .switcher,.ops .pair,.ops .segment {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ops .switcher form {padding:0;margin:0;display:block}
+.ops .switcher button {background:#863b2f}
+.ops .switcher.warning button {background:var(--green)}
+.ops p,.ops small {font-size:14px;color:#526057;line-height:1.5;margin:6px 0 14px}
+.ops .switcher p {margin-bottom:0}
+.ops-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.ops .bar {display:grid;grid-template-columns:108px 1fr 34px;align-items:center;gap:8px;margin:14px 0;font-size:14px}
+.ops meter {width:100%;height:22px}
+.ops meter::-webkit-meter-optimum-value {background:var(--green)}
+.ops .bar b {text-align:right}
+.ops .todo,.ops small {display:block}
+.ops .todo {padding:10px 0}
+.ops summary {padding:14px 0;font-weight:bold;color:var(--green);cursor:pointer}
+.ops details,.ops .task,.ops .segment {border-top:1px solid var(--line)}
+.ops .segment,.ops .pair,.ops .task {font-size:14px;padding:9px 0}
+.ops .segment strong {flex:1;min-width:150px}
+.ops .flag {color:#953817}
+@media(max-width:760px){.ops-grid {grid-template-columns:minmax(0,1fr)}.ops .segment strong {min-width:100%}.ops .segment {justify-content:flex-start}.ops {grid-template-columns:minmax(0,1fr)}}
+.ops .switcher h2 {font-size:18px}
+.ops .switcher form button[type=submit]:not(.button) {margin:0;background:#863b2f}
+.ops .switcher.warning form button[type=submit]:not(.button) {background:var(--green)}

@@ -12,7 +12,7 @@ Open http://localhost:3000. The app can build without credentials. Business page
 
 ### Owner sign-in
 
-1. In an isolated Supabase environment, apply migrations 001–015. Provision a confirmed email/password Auth user and an active `owner` membership in `workspace_users` for the configured workspace. Its `user_id` must equal the Auth UUID. The seed alone cannot grant a session. There is no application signup, membership editor or workspace selector.
+1. In an isolated Supabase environment, apply migrations 001–016. Provision a confirmed email/password Auth user and an active `owner` membership in `workspace_users` for the configured workspace. Its `user_id` must equal the Auth UUID. The seed alone cannot grant a session. There is no application signup, membership editor or workspace selector.
 2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for that environment. Set `WORKSPACE_ID` and `SUPABASE_SERVICE_ROLE_KEY` only on the server. Never put keys, tokens or real credentials in fixtures or source control.
 3. Sign in at `/login`. After verification, approved internal page paths can be restored. Query strings and submitted form bodies are discarded. Sign out in the header or report toolbar. If Auth cannot confirm revocation the browser session is cleared and the user is warned to check the account with an administrator.
 4. Use HTTPS outside local development. Session cookies are HttpOnly, SameSite Lax and Secure in production or any non-local environment. Missing configuration, Auth or membership fails closed. See [the access contract](docs/DATA_MODEL_AND_API.md#2-workspaceauth).
@@ -26,7 +26,7 @@ npm run lint
 npm run build
 ```
 
-Migrations in `supabase/migrations/` are forward-only. Run `bash ai/scripts/quality-gate.sh --with-migrations` to replay 001–015 on disposable Docker Postgres, apply the seed and reapply 015. Run `supabase/tests/010_workspace_access.sql`, `supabase/tests/012_qualification_ranking.sql`, `supabase/tests/013_research_drafts.sql`, `supabase/tests/014_mail_sandbox.sql` and `supabase/tests/015_sandbox_pipeline.sql` via `psql -v ON_ERROR_STOP=1` on a disposable database as its administrator for rollback-only privilege and integrity assertions. The Postgres stubs have no GoTrue sessions. Separately test sign-in, refresh, logout, revocation and two isolated workspaces with disposable Supabase Auth and PostgREST. Use synthetic data and mocked jobs only.
+Migrations in `supabase/migrations/` are forward-only. Run `bash ai/scripts/quality-gate.sh --with-migrations` to replay 001–016 on disposable Docker Postgres, apply the seed and reapply 016. Run `supabase/tests/010_workspace_access.sql`, `supabase/tests/012_qualification_ranking.sql`, `supabase/tests/013_research_drafts.sql`, `supabase/tests/014_mail_sandbox.sql`, `supabase/tests/015_sandbox_pipeline.sql` and `supabase/tests/016_owner_controls.sql` via `psql -v ON_ERROR_STOP=1` on a disposable database as its administrator for rollback-only privilege and integrity assertions. The Postgres stubs have no GoTrue sessions. Separately test sign-in, refresh, logout, revocation and two isolated workspaces with disposable Supabase Auth and PostgREST. Use synthetic data and mocked jobs only.
 
 Before any approved rollout, review the [migration prechecks](docs/DATA_MODEL_AND_API.md#access-migration-prechecks). Remote database work requires explicit approval. Only then use the Supabase CLI dry run (`npx supabase db push --dry-run`) to verify the intended migration list before any separately approved application (`npx supabase db push`). Never edit migration history or paste migrations into the SQL editor. A reversal requires a reviewed, environment-specific forward migration.
 
@@ -40,7 +40,7 @@ After migration 013 and a schema refresh in the disposable database, open a rank
 
 ## Local test inbox
 
-Use only a disposable loopback database and fictional records. Apply migrations 001 through 015 there and refresh the schema cache. Keep both workspace and application sending disabled. Set `APP_ENV=local`, `MAIL_FIXTURES=on`, a workspace slug beginning with `sandbox-`, and HTTP loopback URLs for the app and Supabase. The default is off. No mailbox credentials, external models, worker or schedule are needed.
+Use only a disposable loopback database and fictional records. Apply migrations 001 through 016 there and refresh the schema cache. Keep both workspace and application sending disabled. Set `APP_ENV=local`, `MAIL_FIXTURES=on`, a workspace slug beginning with `sandbox-`, and HTTP loopback URLs for the app and Supabase. The default is off. No mailbox credentials, external models, worker or schedule are needed.
 
 1. Verify a synthetic company or LLP with a fictional email address ending in `.invalid` and an email or combined contact route. Score it and approve its generated draft internally.
 2. From the prospect page choose **Approve first simulation**. The test inbox shows a receipt. A second click cannot create a second first message. The separate manual follow-up is limited to one per thread. The workspace cap is ten simulated deliveries per UTC day.
@@ -152,3 +152,12 @@ Website states: `verified_website`, `unverified` (URL known but not confirmed), 
 ## Isolated crawler staging
 
 See [the staging procedure](docs/ISOLATED_STAGING.md). The Cloudflare application queues work. A private Node 24 process executes one job per manual invocation. It never listens for HTTP. The legacy polling command and machine endpoint belong to the integrated Node environment only. Do not run them in staging.
+
+## Sales operations · local candidate for Sprints 7–10
+
+Use the local test inbox configuration above and migration 016. Start at /operations.
+Plan one follow-up review in the inbox. The due date is 09:00 London time after the selected weekdays, excluding weekends only. A planned touch needs manual approval on or after that date during the weekday 09:00–17:00 UK window. There is no background sender. A manual stop, objection or genuine reply takes precedence. A workspace pause leaves incoming objections available. A draft campaign may be rehearsed locally. Paused and completed campaigns veto touches. Every linked campaign cap and the ten-touch workspace cap use UTC days.
+
+Review interest as positive. The meeting pipeline offers a local wording suggestion for owner editing and internal approval. After a proposal request, record the confirmed constraints, a fictional transcript if supplied and the next review date. Download the internal text brief and record the final win or loss. An outstanding task stays visible until explicitly completed, even if a deal closes. No calendar entry, customer document or message is sent.
+
+Gmail is a separate offline connector contract with injected HTTP only. It defines OAuth authorisation, exchange and refresh, profile verification, draft and send request formats, history pages and individual plain-text messages. No active OAuth route, stored grant, production transport or polling. Gmail quota usage would depend on method and account terms. Tests consume no Google quota. See [release checks](docs/SALES_OPERATIONS.md).

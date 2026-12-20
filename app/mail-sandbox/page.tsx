@@ -4,6 +4,9 @@ import { notFound } from "next/navigation";
 import { mailbox, mailEnabled, outcomes } from "@/data/mail-writes";
 import { fixtures, followUp, hardStop, reviewChoices, stopsSequence } from "@/mail/sandbox";
 import { FormSubmit } from "@/ui/form-submit";
+import { actionsLog } from "@/data/control-writes";
+import { meetingTime } from "@/pipeline/model";
+import { record } from "../operations/actions";
 import { simulate } from "./actions";
 
 type Entry = NonNullable<Awaited<ReturnType<typeof mailbox>>>[number];
@@ -17,7 +20,7 @@ function Inputs({ entry, kind }: { entry: Entry; kind: "reply" | "review" | "fol
   </>;
 }
 
-function Thread({ first, events }: { first: Entry; events: Entry[] }) {
+function Thread({ first, events, due, available }: { available:boolean; first: Entry; events: Entry[]; due?: string|null }) {
   const stopped = events.some(e => stopsSequence(e.kind, e.intent));
   const follow = events.find(e => e.kind === "follow");
   const latest = events.filter(e => e.kind === "reply" && e.intent !== "system").at(-1);
@@ -66,8 +69,15 @@ function Thread({ first, events }: { first: Entry; events: Entry[] }) {
       <FormSubmit label="Record response" pendingLabel="Recording…" />
     </form>}
     {!stopped && !follow && <>
-      <p>Optional follow-up · {followUp}</p>
-      <form action={simulate}><Inputs kind="follow" entry={first} /><FormSubmit label="Approve simulated follow-up" pendingLabel="Checking…" /></form>
+      {available && (due ? <p>Planned review · {meetingTime(due,"Europe/London")} UK. Approval window runs weekdays from 09:00 to 17:00 UK time.</p> :
+        <form action={record}>
+          <input type="hidden" name="kind" value="plan" /><input type="hidden" name="anchor" value={first.id} />
+          <label>Review in working days<select name="days" defaultValue="3">{[1,2,3,4,5,7,10].map(d=><option key={d}>{d}</option>)}</select></label>
+          <button type="submit">Plan follow-up review</button>
+          <p>Opens at 09:00 UK time. Nothing runs automatically.</p>
+        </form>)}
+      {available && <><p>Optional follow-up · {followUp}</p>
+      <form action={simulate}><Inputs kind="follow" entry={first} /><FormSubmit label="Approve simulated follow-up" pendingLabel="Checking…" /></form></>}
       <form action={simulate}><Inputs kind="stop" entry={first} /><button className="button" type="submit">Stop follow-ups</button></form>
     </>}
   </section>;
@@ -75,7 +85,7 @@ function Thread({ first, events }: { first: Entry; events: Entry[] }) {
 
 export default async function SandboxPage({ searchParams }: { searchParams: Promise<{result?: string}> }) {
   if (!mailEnabled()) notFound();
-  const events = await mailbox();
+  const [events,log] = await Promise.all([mailbox(),actionsLog()]);
   const { result } = await searchParams;
   const message = result && Object.hasOwn(outcomes, result) ? outcomes[result as keyof typeof outcomes] : null;
   const threads = events?.filter(e => e.kind === "first").reverse().map(first => {
@@ -88,9 +98,11 @@ export default async function SandboxPage({ searchParams }: { searchParams: Prom
     <Link className="back-link" href="/prospects">← Prospects</Link>
     <div className="page-heading"><div><div className="eyebrow">Local simulation · Sending disabled</div>
       <h1>Test inbox</h1>
-      <p><Link className="primary-link" href="/pipeline">Open meeting pipeline →</Link></p>
+      <p><Link className="primary-link" href="/pipeline">Open meeting pipeline →</Link> · <Link href="/operations" className="primary-link">Operations</Link></p>
       <p>Only fictional responses are available. Opt-outs and complaints suppress matching records in this test workspace.</p>
     </div></div>
+    {!log && <p role="alert">Plans unavailable. You can still record incoming replies and stop follow-ups.</p>}
+    {log?.find(a=>a.kind==="pause"||a.kind==="resume")?.kind==="pause" && <p className="notice warning">Simulations paused. Record incoming replies and objections as usual.</p>}
     {message && <div className="notice" role="status">{message}</div>}
     {!threads ? <p role="alert">The complete log is unavailable. Check the local database and fixture limit.</p> :
       !threads.length ? <p>Open an internally approved fictional draft to simulate its first message.</p> :
@@ -98,7 +110,7 @@ export default async function SandboxPage({ searchParams }: { searchParams: Prom
         const group = threads.filter(t => t.pending === priority);
         return group.length ? <div className="mail-group" key={String(priority)}>
           <h2>{priority ? "Positive replies awaiting review" : "Other conversations"}</h2>
-          {group.map(t => <Thread key={t.first.id} first={t.first} events={t.history} />)}
+          {group.map(t => <Thread available={!!log} key={t.first.id} first={t.first} events={t.history} due={log?.find(a=>a.anchor===t.first.id && a.kind==="plan")?.due_at} />)}
         </div> : null;
       })}
   </main>;
