@@ -10,7 +10,9 @@
       "feat/sprint-6-meeting-brief": false,
       "fix/isolated-audit-staging": false,
       "review/staging-sprints-5-6": false,
-      "feat/sprints-7-10": false
+      "feat/sprints-7-10": false,
+      "feat/production-integration": false,
+      "feat/sprint-8-inbound": false
     }
   }
 }

@@ -53,3 +53,12 @@ export function stopsSequence(kind: string, intent: Intent | null) {
 export function hardStop(intent: Intent | null) {
   return intent === "unsubscribe" || intent === "complaint" || intent === "bounce";
 }
+
+// The inbox queue reflects the newest human reply. Preserve older replies
+// and every owner correction in the activity log, including safety escalations.
+type ThreadEvent = Pick<import("@/db/types").SandboxMailEvent, "id"|"parent_id"|"kind"|"intent">;
+export function awaitingPositiveReview(events: ThreadEvent[]) {
+  if (events.some(e => e.kind === "stop" || hardStop(e.intent))) return false;
+  const latest = events.filter(e => e.kind === "reply" && e.intent !== "system").at(-1);
+  return latest?.intent === "positive" && !events.some(e => e.kind === "review" && e.parent_id === latest.id);
+}

@@ -569,12 +569,30 @@ export type Database = {
 			sandbox_opportunities: TableDefinition<SandboxOpportunity>;
 			sandbox_meetings: TableDefinition<SandboxMeeting>;
 			sandbox_call_results: TableDefinition<SandboxCallResult>;
-			owner_actions: TableDefinition<import("@/pipeline/controls").OwnerAction>;
+			mailbox_connections: TableDefinition<{
+        workspace_id:string; owner_id:string; revision:string; state_hash:string|null;
+        pending_box:string|null; expires_at:string|null; grant_box:string|null;
+      }>;
+      inbox_recovery: TableDefinition<{
+        workspace_id:string; owner_id:string; revision:string;
+        initial_cursor:import("@/mail/provider").Cursor; position_json:import("@/mail/recovery").Position;
+      }>;
+      owner_actions: TableDefinition<import("@/pipeline/controls").OwnerAction>;
 			sandbox_mail_events: TableDefinition<SandboxMailEvent>;
 			prospect_draft_reviews: TableDefinition<DraftReview>;
 		};
 		Views: Record<string, never>;
 		Functions: {
+      inbox_step: {
+        Args: { p_workspace_id:string; p_owner_id:string; p_op:string; p_expected:string|null;
+          p_next:import("@/mail/recovery").Position|import("@/mail/provider").Cursor|null;
+          p_thread:string|null; p_message:string|null; p_intent:string|null };
+        Returns: {revision:string; position:import("@/mail/recovery").Position}|{accepted:true}|null;
+      };
+      mailbox_transition: {
+        Args: { p_workspace_id:string; p_owner_id:string; p_op:string; p_revision:string|null; p_hash:string|null; p_box:string|null };
+        Returns: {revision:string; box?:string}|null;
+      };
       mail_checkpoint: { Args: { p_workspace_id:string; p_owner_id:string; p_op:string; p_cursor:import("@/mail/provider").Cursor; p_next:import("@/mail/provider").Cursor|null; p_thread:string|null; p_message:string|null; p_intent:string|null }; Returns:string };
       owner_metrics: { Args: { p_workspace_id:string; p_owner_id:string }; Returns:Record<string,unknown>|null };
 			record_owner_action: {

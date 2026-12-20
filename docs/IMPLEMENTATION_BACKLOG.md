@@ -447,3 +447,11 @@ Local split runtime implemented for synthetic audits. Require isolated Supabase 
 - RL-150–159. Proposal handoff, optional transcript field, downloadable brief, task completion and win/loss transition. One meeting per rehearsal. No external calendar, recording upload or automated execution.
 - RL-170–179. Private conversion segments, costs, draft and reply counts, job map by type, incomplete-sync hold and alerts in the app. No autonomous notifications. No costs inferred for unmetered providers.
 - RL-200–210. Local permission, rollback, stop, concurrency and restore checks. See SALES_OPERATIONS.md. Hosted recovery, retention policy, production provider reviews and production load acceptance remain open. Public report links remain deferred.
+
+### RL-110, RL-114 and RL-130 development checkpoint
+
+[Disconnected integration](MAILBOX_INTEGRATION.md) adds owner-bound consent handlers and encrypted grant persistence, read-only reconciliation and a bounded recovery algorithm. No live acceptance. The callback route, remote vault and revocation, durable inbox store, approval and delivery ledger, and hosted verification are open.
+
+### Sprint 8 · RL-130–137 and RL-140, migration 018
+
+Synthetic resync persists the remaining message references. Each objection is committed before removing its reference. Superseded positive replies leave the review queue. Starting replacement consent clears the previous grant and both exchanges and refreshes recheck the owner revision before profile access. See MAILBOX_INTEGRATION.md for the boundaries. Real inboxes, provider thread mapping, classifier evaluation on representative messages, deletion handling, hosted credentials and sending remain open.

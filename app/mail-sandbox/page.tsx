@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { mailbox, mailEnabled, outcomes } from "@/data/mail-writes";
-import { fixtures, followUp, hardStop, reviewChoices, stopsSequence } from "@/mail/sandbox";
+import { awaitingPositiveReview, fixtures, followUp, hardStop, reviewChoices, stopsSequence } from "@/mail/sandbox";
 import { FormSubmit } from "@/ui/form-submit";
 import { actionsLog } from "@/data/control-writes";
 import { meetingTime } from "@/pipeline/model";
@@ -54,7 +54,7 @@ function Thread({ first, events, due, available }: { available:boolean; first: E
             </label>
             <FormSubmit label={stopped ? "Save review" : "Confirm and stop follow-ups"} pendingLabel="Saving…" />
           </form>}
-        </> : <p>{event.kind === "stop" ? "Stopped manually" : event.kind === "review" ? "Owner decision · " + event.intent :
+        </> : <p>{event.kind === "stop" ? "Sequence stopped" : event.kind === "review" ? "Owner decision · " + event.intent :
           event.kind === "first" ? "First message simulated" : "Follow-up simulated"}</p>}
       </li>;
     })}</ol>
@@ -88,10 +88,11 @@ export default async function SandboxPage({ searchParams }: { searchParams: Prom
   const [events,log] = await Promise.all([mailbox(),actionsLog()]);
   const { result } = await searchParams;
   const message = result && Object.hasOwn(outcomes, result) ? outcomes[result as keyof typeof outcomes] : null;
+  const sync = log?.find(a => a.kind === "sync_hold" || a.kind === "sync_cursor");
+  const held = sync?.kind === "sync_hold" || !!sync?.details.page;
   const threads = events?.filter(e => e.kind === "first").reverse().map(first => {
     const history = events.filter(e => e.draft_id === first.draft_id);
-    const pending = history.some(e => e.kind === "reply" && e.intent === "positive" && !history.some(r => r.kind === "review" && r.parent_id === e.id))
-      && !history.some(e => hardStop(e.intent));
+    const pending = awaitingPositiveReview(history);
     return { first, history, pending };
   });
   return <main className="page-shell">
@@ -101,6 +102,7 @@ export default async function SandboxPage({ searchParams }: { searchParams: Prom
       <p><Link className="primary-link" href="/pipeline">Open meeting pipeline →</Link> · <Link href="/operations" className="primary-link">Operations</Link></p>
       <p>Only fictional responses are available. Opt-outs and complaints suppress matching records in this test workspace.</p>
     </div></div>
+    {held && <p className="notice warning" role="status">Inbox sync is on hold. Review incoming replies and record any opt-outs. Follow-ups are paused.</p>}
     {!log && <p role="alert">Plans unavailable. You can still record incoming replies and stop follow-ups.</p>}
     {log?.find(a=>a.kind==="pause"||a.kind==="resume")?.kind==="pause" && <p className="notice warning">Simulations paused. Record incoming replies and objections as usual.</p>}
     {message && <div className="notice" role="status">{message}</div>}
@@ -110,7 +112,7 @@ export default async function SandboxPage({ searchParams }: { searchParams: Prom
         const group = threads.filter(t => t.pending === priority);
         return group.length ? <div className="mail-group" key={String(priority)}>
           <h2>{priority ? "Positive replies awaiting review" : "Other conversations"}</h2>
-          {group.map(t => <Thread available={!!log} key={t.first.id} first={t.first} events={t.history} due={log?.find(a=>a.anchor===t.first.id && a.kind==="plan")?.due_at} />)}
+          {group.map(t => <Thread available={!!log && !held} key={t.first.id} first={t.first} events={t.history} due={log?.find(a=>a.anchor===t.first.id && a.kind==="plan")?.due_at} />)}
         </div> : null;
       })}
   </main>;

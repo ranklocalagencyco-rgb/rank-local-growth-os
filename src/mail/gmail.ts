@@ -1,4 +1,5 @@
 import "server-only";
+import { plainBody } from "./mime";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { MailError, type Session, type MailProvider, type Cursor, type Envelope, type Letter } from "./provider";
@@ -45,17 +46,34 @@ async function json(io: Transport, url: string, init: RequestInit) {
   } catch (e) { throw e instanceof MailError ? e : new MailError("unavailable"); }
 }
 
-type Client = { clientId: string; secret: string; redirect: string };
+export type Client = { clientId: string; secret: string; redirect: string };
 const nonce = () => randomBytes(32).toString("base64url");
-async function tokens(io: Transport, client: Client, fields: Record<string,string>, now: number): Promise<Session> {
+async function tokens(io: Transport, client: Client, fields: Record<string,string>, now: number, readOnly = false): Promise<Session> {
   const result = parse(z.object({ access_token:z.string().min(1), refresh_token:z.string().min(1).optional(),
     expires_in:z.number().int().positive(), token_type:z.literal("Bearer"), scope:z.string().optional() }),
     await json(io, tokenUrl, { method:"POST", body:new URLSearchParams({
       client_id:client.clientId, client_secret:client.secret, ...fields,
     }) }));
-  if (result.scope && scopes.some(s => !result.scope?.split(" ").includes(s))) throw new MailError("auth");
+  if (readOnly && result.scope !== scopes[0]) throw new MailError("auth");
+  if (!readOnly && result.scope && scopes.some(s => !result.scope?.split(" ").includes(s))) throw new MailError("auth");
   return { access:result.access_token, refresh:result.refresh_token, expires:now+result.expires_in*1000 };
 }
+// Separate from the compose-capable synthetic flow. Require an explicit read-only grant.
+export function readOnlyConsent(client: Client) {
+  const verifier = nonce(), state = nonce();
+  const query = new URLSearchParams({
+    state, client_id: client.clientId, response_type: "code", access_type: "offline",
+    redirect_uri: client.redirect, scope: scopes[0], code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  });
+  return { url: "https://accounts.google.com/o/oauth2/v2/auth?" + query, state, verifier };
+}
+export function readOnlyTokens(io: Transport, client: Client, input: {code:string; verifier:string}|{refresh:string}) {
+  return tokens(io, client, "code" in input
+    ? {grant_type:"authorization_code", code:input.code, code_verifier:input.verifier, redirect_uri:client.redirect}
+    : {grant_type:"refresh_token", refresh_token:input.refresh}, Date.now(), true);
+}
+
 export function beginOAuth(client: Client, ownerSession: string, now = Date.now) {
   if (!ownerSession || !client.clientId || !client.secret || !/^https:\/\/[^?#\s]+$/.test(client.redirect)) throw new MailError("auth");
   const verifier = nonce(), state = nonce(), expiry = now()+300000;
@@ -132,20 +150,56 @@ export class Gmail implements MailProvider {
     const result=parse(z.object({historyId:serial,nextPageToken:z.string().min(1).max(2048).optional(),
       history:z.array(z.object({messagesAdded:z.array(z.object({message:envelope})).optional()})).max(25).optional()}),
       await this.request("history?"+params));
+    if (BigInt(result.historyId)<BigInt(cursor.since) || (cursor.page && cursor.page===result.nextPageToken))
+      throw new MailError("resync");
     const additions=result.history?.flatMap(h=>h.messagesAdded?.map(a=>a.message)??[])??[];
     if(additions.length>50) throw new MailError("resync");
     const added=[...new Map(additions.map(a=>[a.message,a])).values()];
+    for (const item of additions) {
+      if (added.some(other=>other.message===item.message && other.thread!==item.thread)) throw new MailError("resync");
+    }
     return {added,next:result.nextPageToken?{since:cursor.since,page:result.nextPageToken}:{since:result.historyId}};
+  }
+  async list(page?:string) {
+    if (!this.verified) await this.profile();
+    const params=new URLSearchParams({maxResults:"25",includeSpamTrash:"true"});
+    if (page!==undefined) params.set("pageToken",parse(z.string().min(1).max(2048),page));
+    const results=parse(z.object({messages:z.array(envelope).max(25).optional(),
+      nextPageToken:z.string().min(1).max(2048).optional()}),await this.request("messages?"+params));
+    return {items:results.messages??[],page:results.nextPageToken};
+  }
+  // Read-only evidence for a lost response. No outcome here authorises a retry.
+  async reconcile(letter:Letter):Promise<Envelope|null> {
+    encodeMessage(letter);
+    const {address:sender}=await this.profile();
+    if (letter.from.toLowerCase()!==sender.toLowerCase()) throw new MailError("blocked");
+    const reference="<"+letter.key+"@"+letter.from.split("@")[1]+">";
+    const params=new URLSearchParams({q:"in:sent rfc822msgid:"+reference,maxResults:"2",includeSpamTrash:"true"});
+    const hits=parse(z.object({messages:z.array(envelope).max(2).optional(),nextPageToken:z.string().optional()}),
+      await this.request("messages?"+params));
+    if(hits.nextPageToken || hits.messages?.length!==1) return null;
+    const ref=hits.messages[0];
+    const meta=parse(z.object({id,threadId:id,labelIds:z.array(z.string()),payload:z.object({
+      headers:z.array(z.object({name:z.string(),value:z.string()}))})}),
+      await this.request("messages/"+ref.message+"?format=metadata&metadataHeaders=Message-ID&metadataHeaders=From&metadataHeaders=To"));
+    function single(name:string) {
+      const values=meta.payload.headers.filter(h=>h.name.toLowerCase()===name);
+      return values.length===1 ? values[0].value.trim() : null;
+    }
+    if(meta.id!==ref.message || meta.threadId!==ref.thread || !meta.labelIds.includes("SENT") ||
+       meta.labelIds.includes("DRAFT") || (letter.parent && letter.parent.thread!==ref.thread) ||
+       single("message-id")!==reference || single("from")?.toLowerCase()!==sender.toLowerCase() ||
+       single("to")?.toLowerCase()!==letter.to.toLowerCase()) return null;
+    return ref;
   }
   async read(ref: Envelope) {
     if(!this.verified) await this.profile();
     const m=parse(z.object({id,threadId:id,labelIds:z.array(z.string()),payload:z.object({
-      mimeType:z.literal("text/plain"),headers:z.array(z.object({name:z.string(),value:z.string()})),
-      body:z.object({data:z.string().min(1).regex(/^[a-zA-Z0-9_-]+={0,2}$/)})})}),
+      headers:z.array(z.object({name:z.string(),value:z.string()}))}).passthrough()}),
       await this.request("messages/"+parse(id,ref.message)+"?format=full"));
     const sender=m.payload.headers.filter(h=>h.name.toLowerCase()==="from");
-    if(sender.length!==1 || m.id!==ref.message || m.threadId!==ref.thread) throw new MailError("invalid");
-    return {text:Buffer.from(m.payload.body.data,"base64url").toString("utf8"),sender:sender[0].value,
+    if(sender.length!==1 || !sender[0].value.trim() || m.id!==ref.message || m.threadId!==ref.thread) throw new MailError("invalid");
+    return {text:plainBody(m.payload),sender:sender[0].value,
       outgoing:m.labelIds.includes("SENT")||m.labelIds.includes("DRAFT")};
   }
 }

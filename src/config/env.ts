@@ -59,6 +59,8 @@ function optionalEnvironmentValue(value: string | undefined): string | undefined
 
 export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
 
+export class ProductionMailDisabled extends Error {}
+
 export function parseRuntimeConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
   const config = runtimeConfigSchema.parse({
     jobRuntime: environment.JOB_RUNTIME,
@@ -95,6 +97,9 @@ export function parseRuntimeConfig(environment: NodeJS.ProcessEnv = process.env)
   });
   // Independent deployment inputs must agree before constructing Auth or database clients.
   const { appEnv, jobRuntime, stagingRef, productionRef, supabaseUrl, auditFixtureOrigin } = config;
+  if (appEnv === "production" && (config.sendMode !== "disabled" || config.mailFixtures !== "off")) {
+    throw new ProductionMailDisabled("Production mail is disconnected");
+  }
   if (appEnv === "staging") {
     if (jobRuntime === "integrated" || !stagingRef || !productionRef || stagingRef === productionRef ||
         supabaseUrl !== "https://" + stagingRef + ".supabase.co") {

@@ -1,10 +1,16 @@
 import { requireOwner } from "@/auth/session";
-import { getRuntimeConfig } from "@/config/env";
+import { getRuntimeConfig, ProductionMailDisabled } from "@/config/env";
 import { getResearch } from "@/data/research";
 import { classifyFixture, fixtures, parseMailForm } from "@/mail/sandbox";
 
 export function mailEnabled() {
-  const config = getRuntimeConfig();
+  let config;
+  try {
+    config = getRuntimeConfig();
+  } catch (error) {
+    if (error instanceof ProductionMailDisabled) return false;
+    throw error;
+  }
   const local = (value: string) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(value);
   return config.mailFixtures === "on" && config.appEnv === "local" && config.sendMode === "disabled"
     && local(config.appUrl) && local(config.supabaseUrl ?? "");

@@ -1,3 +1,4 @@
+import { awaitingPositiveReview } from "@/mail/sandbox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { classifyFixture, fixtures, parseMailForm, stopsSequence } from "@/mail/sandbox";
 import { pipeline, recordPipeline } from "@/data/pipeline-writes";
@@ -120,5 +121,21 @@ describe("owner-only simulation", () => {
     mocks.owner.mockRejectedValueOnce(new Error("expired"));
     await expect(recordMail(form())).rejects.toThrow("expired");
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("positive queue", () => {
+  const positive = {id:"1",kind:"reply",parent_id:"first",intent:"positive"} as const;
+  it("keeps a positive reply visible through an automatic response", () => {
+    expect(awaitingPositiveReview([positive,{...positive,id:"2",intent:"system"}])).toBe(true);
+  });
+  it.each(["negative","later","unsubscribe","complaint","bounce"] as const)("removes superseded interest on %s", intent => {
+    expect(awaitingPositiveReview([positive,{...positive,id:"2",intent}])).toBe(false);
+  });
+  it("honours manual stops and reviews while allowing a fresh positive reply", () => {
+    const reviewed = {...positive,id:"2",kind:"review",parent_id:"1"} as const;
+    expect(awaitingPositiveReview([positive,reviewed])).toBe(false);
+    expect(awaitingPositiveReview([positive,reviewed,{...positive,id:"3"}])).toBe(true);
+    expect(awaitingPositiveReview([positive,{...positive,kind:"stop",intent:null}])).toBe(false);
   });
 });
