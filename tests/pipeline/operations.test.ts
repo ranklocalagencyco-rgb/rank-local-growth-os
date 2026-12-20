@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseRetry, readHealth, readOperations } from "@/pipeline/operations";
 import { jobHealth, operations } from "@/data/operations";
 import { decide, releaseScore } from "@/data/control-writes";
@@ -86,11 +86,47 @@ describe("Local owner access", () => {
     });
   });
   it("keeps the switch independent of an invalid report", async () => {
-    m.rpc.mockResolvedValueOnce({data:{}}).mockResolvedValueOnce({data:health})
+    m.rpc.mockReturnValueOnce({abortSignal:vi.fn().mockResolvedValue({data:{}})})
+      .mockReturnValueOnce({abortSignal:vi.fn().mockResolvedValue({data:health})})
       .mockResolvedValueOnce({data:"saved"});
     expect(await operations()).toBeNull();
     expect((await jobHealth())?.affected).toBe(1);
     expect(await decide(form({kind:"pause",anchor:""}))).toBe("saved");
+  });
+  describe("bounded dashboard reads", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each(["owner_operations", "owner_health", "both"])("limits the wait for %s", async stalled => {
+      const signals = new Map<string, AbortSignal>();
+      m.rpc.mockImplementation((name:string) => ({
+        abortSignal(signal:AbortSignal) {
+          signals.set(name,signal);
+          if (stalled==="both" || name===stalled) return new Promise(() => {});
+          return Promise.resolve({data:name==="owner_health" ? health : report});
+        },
+      }));
+      const reads = Promise.all([operations(),jobHealth()]);
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(signals.size).toBe(2);
+      expect([...signals.values()].some(signal => signal.aborted)).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const [figures,jobs] = await reads;
+      expect(!!figures).toBe(stalled==="owner_health");
+      expect(jobs?.affected).toBe(stalled==="owner_operations" ? 1 : undefined);
+      for (const [name,signal] of signals) expect(signal.aborted).toBe(stalled==="both" || name===stalled);
+      expect(vi.getTimerCount()).toBe(0);
+      m.rpc.mockResolvedValueOnce({data:"saved"});
+      expect(await decide(form({kind:"pause",anchor:""}))).toBe("saved");
+    });
+
+    it("propagates owner redirects before starting any timer or lookup", async () => {
+      m.owner.mockRejectedValue(new Error("redirect"));
+      await expect(operations()).rejects.toThrow("redirect");
+      await expect(jobHealth()).rejects.toThrow("redirect");
+      expect(m.rpc).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
   it("handles database holds and unconfirmed mutations", async () => {
     m.rpc.mockResolvedValueOnce({error:{code:"P7014"}}).mockRejectedValueOnce(new Error("lost"));

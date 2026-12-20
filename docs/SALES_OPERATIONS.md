@@ -20,7 +20,7 @@ Open /operations as the local workspace owner. Check the time of the snapshot, i
 
 For a running job with a missing lock time or a lock over ten minutes old, confirm the previous worker has stopped. Review the stored job ID in the correct workspace and check for existing results before any approved worker run. A dead letter requires investigation. Never replay a provider request or reset retry attempts from this page.
 
-Only failed, delayed audit scoring on existing local evidence can be made due early. The action changes the due time once. It neither runs the calculation nor starts a worker. Confirm the activity entry and refresh the job list after a lost response. A stale request must leave the job alone. A missing or inconsistent report hides retry actions. The emergency pause remains independent.
+Only failed, delayed audit scoring on existing local evidence can be made due early. The action changes the due time once. It neither runs the calculation nor starts a worker. Confirm the activity entry and refresh the job list after a lost response. A stale request must leave the job alone. A missing or inconsistent report hides retry actions. The report and job health load in parallel. Each has a two-second limit after owner verification. If either is unavailable, the owner can still pause simulations once the switch loads. Refresh and confirm the saved pause before investigating. Resume and score retry stay hidden until both panels agree with the switch and the inbox is clear. If the switch itself is unavailable, do not assume simulations are paused.
 
 ## Limits and release review
 

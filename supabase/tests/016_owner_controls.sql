@@ -37,6 +37,7 @@ declare
   answer jsonb:='{"body":"Edited","model":"reply-selector/v1","original":"Test"}';
   handoff jsonb:='{"budget":"","decision":"Owner","timing":"","transcript":"","due":"2027-02-03"}';
   first_id uuid;
+  touch text;
   reply_id uuid;
   candidate jsonb;
   rev text;
@@ -72,8 +73,31 @@ begin
   if public.record_research(w,p,owner_id,90,'opportunity-score/v1','research/v1',rev,draft_ref,'generate',candidate) <> 'saved'
     or public.record_research(w,p,owner_id,90,'opportunity-score/v1','research/v1',rev,draft_ref,'approve',candidate) <> 'saved'
     then raise exception 'Fixture preparation'; end if;
-  perform public.record_sandbox_mail(w,p,owner_id,draft_ref,'first',null,null,null,90);
-  select id into strict first_id from public.sandbox_mail_events where workspace_id=w and kind='first';
+  -- Test migration 020 with only the recovery row. A sync_hold would also
+  -- trip the older 016 trigger and could hide a missing recovery_touch guard.
+  foreach touch in array array['first','follow'] loop
+    begin
+      insert into public.inbox_recovery(workspace_id,owner_id,initial_cursor,position_json)
+        values(w,owner_id,'{"since":"1"}','{"phase":"review","history":"2"}');
+      if public.owner_health(w,owner_id)->>'held' is distinct from 'true'
+        or exists(select from public.owner_actions where workspace_id=w and kind in ('sync_hold','sync_cursor'))
+        then raise exception 'Expected recovery alone to hold %',touch; end if;
+      begin
+        perform public.record_sandbox_mail(w,p,owner_id,draft_ref,touch,first_id,null,null,90);
+        raise exception 'Missing recovery veto for %',touch;
+      exception when sqlstate 'P7014' then null; end;
+      raise sqlstate 'ZX001';
+    exception when sqlstate 'ZX001' then null; end;
+
+    -- The same request must succeed without recovery. Retain just the first
+    -- receipt for the follow-up and the campaign checks below.
+    begin
+      if public.record_sandbox_mail(w,p,owner_id,draft_ref,touch,first_id,null,null,90) is distinct from 'saved'
+        then raise exception 'Unheld % should succeed',touch; end if;
+      if touch='follow' then raise sqlstate 'ZX001'; end if;
+      select id into strict first_id from public.sandbox_mail_events where workspace_id=w and kind='first';
+    exception when sqlstate 'ZX001' then null; end;
+  end loop;
   begin
     insert into public.campaigns(workspace_id,name,daily_send_cap,status) values(w,'Local test',1,'active') returning id into last_action;
     insert into public.discovery_candidates(workspace_id,campaign_id,provider,provider_ref,resolved_prospect_id)

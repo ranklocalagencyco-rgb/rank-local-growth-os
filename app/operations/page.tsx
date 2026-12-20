@@ -24,7 +24,7 @@ export default async function Operations({searchParams}:{searchParams:Promise<{r
     {control ? <section className={"panel switcher"+(paused?" warning":"")}>
       <div><h2>{paused?"Simulations paused":"Owner approval required"}</h2>
       <p>Sending disabled · Schedules off{health && <> · {health.touches} of 10 test touches today (UTC)</>}</p></div>
-      {(!paused || (health && !held && health.paused)) && <form action={record}><input type="hidden" name="anchor" value={control?.id??""}/>
+      {(!paused || (consistent && !held)) && <form action={record}><input type="hidden" name="anchor" value={control?.id??""}/>
         <input type="hidden" name="kind" value={paused?"resume":"pause"}/>
         <button type="submit">{paused?"Resume local simulations":"Pause simulations"}</button>
       </form>}
@@ -32,9 +32,9 @@ export default async function Operations({searchParams}:{searchParams:Promise<{r
     {held && <p role="alert" className="notice warning">Inbox review pending. Check outstanding replies and opt-outs before resuming simulations. Sales tasks are hidden.</p>}
     {health && health.touches>=10 && <p role="alert">Daily simulation limit reached. Incoming replies and objections remain available.</p>}
     {health && data && !consistent && <p role="alert">Control status changed or is unavailable. Refresh before taking action.</p>}
-    {data ? <Report data={data} showQueue={!!consistent && !held}/> : <p role="alert">Figures unavailable. Check local migration 020 and workspace limits.</p>}
+    {data ? <Report data={data} showQueue={!!consistent && !held}/> : <p role="alert">Figures unavailable. Refresh to check again. If this continues, check local migration 020 and workspace limits.</p>}
     {health ? <HealthPanel health={health} canRetry={!!consistent && !paused && !held}/> :
-      <p id="agents" role="alert">Job health unavailable. Check local migration 020 before resuming.</p>}
+      <p id="agents" role="alert">Job health unavailable. Refresh to check again before resuming.</p>}
   </main>;
 }
 

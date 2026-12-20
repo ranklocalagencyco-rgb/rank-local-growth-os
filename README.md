@@ -163,7 +163,7 @@ See [the staging procedure](docs/ISOLATED_STAGING.md). The Cloudflare applicatio
 
 ## Sales operations · local candidate for Sprints 7–10
 
-Use the local test inbox configuration above and migration 020. Start at /operations. Compare first-touch windows and open the Agent control centre to check the queue. The [incident procedure](docs/SALES_OPERATIONS.md) covers safe local retry and recovery.
+Use the local test inbox configuration above and migration 020. Start at /operations. The owner can still pause local simulations if either dashboard panel times out. Compare first-touch windows and open the Agent control centre to check the queue. The [incident procedure](docs/SALES_OPERATIONS.md) covers safe local retry and recovery.
 Plan one follow-up review in the inbox. The due date is 09:00 London time after the selected weekdays, excluding weekends only. A planned touch needs manual approval on or after that date during the weekday 09:00–17:00 UK window. There is no background sender. A manual stop, objection or genuine reply takes precedence. A workspace pause leaves incoming objections available. A draft campaign may be rehearsed locally. Paused and completed campaigns veto touches. Every linked campaign cap and the ten-touch workspace cap use UTC days.
 
 Review interest as positive. The meeting pipeline offers a local wording suggestion for owner editing and internal approval. After a proposal request, record the confirmed constraints, a fictional transcript if supplied and the next review date. Download the internal text brief and record the final win or loss. An outstanding task stays visible until explicitly completed, even if a deal closes. No calendar entry, customer document or message is sent.
