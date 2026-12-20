@@ -594,6 +594,11 @@ export type Database = {
         Returns: {revision:string; box?:string}|null;
       };
       mail_checkpoint: { Args: { p_workspace_id:string; p_owner_id:string; p_op:string; p_cursor:import("@/mail/provider").Cursor; p_next:import("@/mail/provider").Cursor|null; p_thread:string|null; p_message:string|null; p_intent:string|null }; Returns:string };
+      owner_operations: { Args: BoardScope; Returns: Record<string, unknown> | null };
+      owner_health: { Args: Omit<BoardScope, "p_freshness_days">; Returns: Record<string, unknown> | null };
+      release_score_retry: { Args: Omit<BoardScope, "p_freshness_days"> & {
+        p_job: string; p_attempt: number; p_due: string;
+      }; Returns: string };
       owner_metrics: { Args: { p_workspace_id:string; p_owner_id:string }; Returns:Record<string,unknown>|null };
 			record_owner_action: {
         Args: BoardScope & {p_kind:string; p_anchor:string|null; p_values:Record<string,string>}; Returns:string;

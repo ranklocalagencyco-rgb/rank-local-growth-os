@@ -1,37 +1,27 @@
-import { z } from "zod";
 import { requireOwner } from "@/auth/session";
-import { actionsLog } from "./control-writes";
-import { mailEnabled, mailbox } from "./mail-writes";
-import { pipeline } from "./pipeline-writes";
-import { stopsSequence } from "@/mail/sandbox";
+import { getRuntimeConfig } from "@/config/env";
+import { readHealth, readOperations } from "@/pipeline/operations";
+import { mailEnabled } from "./mail-writes";
 
-const n=z.number().int().nonnegative();
-const summary=z.object({
-  groups:z.array(z.object({dimension:z.string(),label:z.string(),prospects:n,sent:n,replies:n,meetings:n,won:n})),
-  jobs:z.array(z.object({type:z.string(),queued:n,running:n,completed:n,failed:n})),
-  costs:z.array(z.object({provider:z.string(),requests:n,usd:z.number().nonnegative()})),
-  auditFailures:n,bounces:n,objections:n,corrections:n,
-});
 export async function operations() {
-  const owner=await requireOwner("/operations");
-  if(!mailEnabled()) return null;
+  const owner = await requireOwner("/operations");
+  if (!mailEnabled()) return null;
   try {
-    const [result,log,board,events]=await Promise.all([
-      owner.client.rpc("owner_metrics",{p_workspace_id:owner.workspaceId,p_owner_id:owner.userId}),
-      actionsLog(),pipeline(),mailbox(),
-    ]);
-    const parsed=summary.safeParse(result.data);
-    if(result.error||!parsed.success||!log||!board||!events) return null;
-    const answers=log.filter(a=>a.kind==="answer");
-    const open=board.held ? [] : log.filter(a=>a.kind==="plan" && !events.some(e=>e.prospect_id===a.prospect_id &&
-      (e.kind==="follow" || stopsSequence(e.kind,e.intent))));
-    const tasks=board.rows.flatMap(row=>row.handoff && !row.done && row.result
-      ? [{id:row.prospectId,when:row.handoff.due,title:row.result.next,href:"/pipeline#p-"+row.prospectId}] : []);
-    const queue=[...open.map(a=>({
-      id:a.id, when:a.due_at!, title:"Review follow-up · "+a.draft_id?.slice(0,8),
-      href:"/mail-sandbox#thread-"+a.draft_id,
-    })),...tasks].sort((a,b)=>Date.parse(a.when)-Date.parse(b.when));
-    return {...parsed.data,queue,approved:answers.length,edits:answers.filter(a=>a.details.body!==a.details.original).length,
-      funnel:board.metrics};
+    const days = getRuntimeConfig().qualificationFreshnessDays;
+    const {data,error} = await owner.client.rpc("owner_operations", {
+      p_workspace_id:owner.workspaceId, p_owner_id:owner.userId, p_freshness_days:days,
+    });
+    return error ? null : readOperations(data,owner.workspaceId,new Date(),days);
+  } catch { return null; }
+}
+
+export async function jobHealth() {
+  const owner = await requireOwner("/operations");
+  if (!mailEnabled()) return null;
+  try {
+    const {data,error} = await owner.client.rpc("owner_health", {
+      p_workspace_id:owner.workspaceId, p_owner_id:owner.userId,
+    });
+    return error ? null : readHealth(data,owner.workspaceId);
   } catch { return null; }
 }

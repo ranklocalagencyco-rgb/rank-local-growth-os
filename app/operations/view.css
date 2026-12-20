@@ -24,3 +24,16 @@
 .ops .switcher h2 {font-size:18px}
 .ops .switcher form button[type=submit]:not(.button) {margin:0;background:#863b2f}
 .ops .switcher.warning form button[type=submit]:not(.button) {background:var(--green)}
+.ops .scoreline,.ops .workflow-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.ops .scoreline {background:#183b2c;color:white;border-radius:8px;padding:22px;font-size:14px}
+.ops .scoreline strong {display:block;font-size:30px;margin-top:8px;font-variant-numeric:tabular-nums}
+.ops .workflow-grid {grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));margin:18px 0}
+.ops .workflow-grid article {padding:16px;background:var(--paper);border-left:3px solid var(--line);font-size:14px}
+.ops .workflow-grid small,.ops .incident small {margin:6px 0}
+.ops .incident {border-top:1px solid var(--line);padding:14px 0}
+.ops .incident>div {flex:1 1 380px;min-width:0}
+.ops .incident form {margin:0;padding:0}
+.ops .bar {grid-template-columns:108px minmax(0,1fr) auto}
+.ops .bar meter {min-width:0}
+.ops .notice.warning {color:#6b4a00;margin:0}
+@media(max-width:760px){.ops .scoreline{grid-template-columns:repeat(2,minmax(0,1fr));padding:16px}.ops .segment strong{min-width:0}}

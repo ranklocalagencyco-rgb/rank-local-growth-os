@@ -459,3 +459,7 @@ Synthetic resync persists the remaining message references. Each objection is co
 ### Sprint 9 · RL-150–159, migration 019
 
 The local pipeline adds a prioritised owner queue, separate proposal and closed stages, evidence-backed call sheets, optional structured notes and private text and JSON proposal inputs. Inbox recovery pauses all sales progression through final review. See [the sales board contract](DATA_MODEL_AND_API.md#sprint-9-local-sales-board). One fixed meeting per rehearsal. Calendar integration, recording ingestion, rescheduling, external delivery and hosted acceptance remain outside this local slice.
+
+### Sprint 10 · RL-170–179 and local hardening · migration 020
+
+Local first-touch cohorts, conversion and recorded spend per match, independent job health, stale locks, guarded score retries and inbox recovery stops. See [operations](SALES_OPERATIONS.md) for the incident procedure. RL-200 and RL-206–210 remain partial. Hosted backup, representative load, external provider monitoring, billing reconciliation, retention and policy sign-off, manual dead-letter recovery and any real transport require separate review. No live workflows.

@@ -4,6 +4,7 @@ import { mailEnabled } from "./mail-writes";
 import { getResearch } from "./research";
 import { pipeline } from "./pipeline-writes";
 import { replySuggestion } from "@/mail/inbox";
+import { parseRetry } from "@/pipeline/operations";
 import { parseControl } from "@/pipeline/controls";
 
 export async function actionsLog() {
@@ -42,6 +43,7 @@ export async function decide(form: FormData) {
       p_workspace_id:owner.workspaceId,p_owner_id:owner.userId,p_freshness_days:getRuntimeConfig().qualificationFreshnessDays,
       p_kind:kind,p_anchor:anchor||null,p_values:values,
     });
+    if (error?.code === "P7014") return "blocked";
     return !error && data && ["saved","blocked","unchanged","conflict"].includes(data)?data:"unavailable";
   } catch { return "unavailable"; }
 }
@@ -56,4 +58,18 @@ export async function latestControl() {
       .order("seq",{ascending:false}).limit(1);
     return error || !data ? null : {id:data[0]?.id??"",paused:data[0]?.kind==="pause"};
   } catch { return null; }
+}
+
+export async function releaseScore(form: FormData) {
+  const owner = await requireOwner("/operations");
+  const request = parseRetry(form);
+  if (!mailEnabled() || !request) return "blocked";
+  try {
+    const {data,error} = await owner.client.rpc("release_score_retry", {
+      p_workspace_id:owner.workspaceId, p_owner_id:owner.userId, p_job:request.job,
+      p_attempt:request.attempt, p_due:request.due,
+    });
+    if (error) return "unavailable";
+    return data === "saved" ? "due" : "blocked";
+  } catch { return "unavailable"; }
 }
