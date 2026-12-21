@@ -20,21 +20,24 @@ export async function getProspectDetail(prospectId: string): Promise<{
   prospect: Prospect | null;
   sourceRefs: ProspectSourceRef[];
   activity: ActivityEvent[];
+  draftDecided: boolean;
 }> {
   const { client, workspaceId } = await requireOwner();
-  const missing = { prospect: null, sourceRefs: [], activity: [] };
+  const missing = { prospect: null, sourceRefs: [], activity: [], draftDecided: false };
   if (!isRecordId(prospectId)) return missing;
   const prospect = await client.from("prospects").select("*").eq("workspace_id", workspaceId).eq("id", prospectId).maybeSingle();
   if (prospect.error) throw new Error("Unable to load prospect");
   if (!prospect.data) return missing;
 
-  const [sourceResult, activityResult] = await Promise.all([
+  const [sourceResult, activityResult, decision] = await Promise.all([
     client.from("prospect_source_refs").select("*").eq("workspace_id", workspaceId).eq("prospect_id", prospectId).order("first_seen_at", { ascending: false }),
     client.from("activity_events").select("*").eq("workspace_id", workspaceId).eq("prospect_id", prospectId).order("created_at", { ascending: false }),
+    client.from("prospect_draft_reviews").select("id").eq("workspace_id", workspaceId).eq("prospect_id", prospectId).maybeSingle(),
   ]);
-  if (sourceResult.error || activityResult.error) throw new Error("Unable to load prospect history");
+  if (sourceResult.error || activityResult.error || decision.error) throw new Error("Unable to load prospect history");
   return {
     prospect: prospect.data,
+    draftDecided: Boolean(decision.data),
     sourceRefs: sourceResult.data ?? [],
     activity: activityResult.data ?? [],
   };

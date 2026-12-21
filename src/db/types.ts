@@ -642,6 +642,10 @@ export type Database = {
 				Args: { p_workspace_id: string; p_prospect_id?: string; p_after?: string; p_freshness_days?: number; p_score_version?: string };
 				Returns: { snapshot: Record<string, unknown> }[];
 			};
+			record_email_verification: {
+				Args: { p_workspace_id: string; p_prospect_id: string; p_owner_id: string; p_revision: string; p_entry_id: string; p_email: string; p_values: Record<string, unknown>; p_freshness_days: number };
+				Returns: string;
+			};
 			record_qualification: {
 				Args: { p_workspace_id: string; p_prospect_id: string; p_owner_id: string; p_revision: string; p_operation: string; p_entry_id: string; p_values: Record<string, unknown> };
 				Returns: string;

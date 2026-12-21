@@ -70,13 +70,16 @@ function CurrentDraft({ row, prospectId }: { row: ResearchView; prospectId: stri
   </>;
 }
 
-export function ResearchDraft({ row, prospectId, notice }: { row: ResearchView | null; prospectId: string; notice?: string }) {
+export function ResearchDraft({ row, prospectId, notice, needsEmail }: { needsEmail: boolean; row: ResearchView | null; prospectId: string; notice?: string }) {
   const message = typeof notice === "string" && Object.hasOwn(RESEARCH_MESSAGES, notice)
     ? RESEARCH_MESSAGES[notice as keyof typeof RESEARCH_MESSAGES] : null;
   return <section id="research-draft" className="panel detail-card">
     <h2>Research and draft</h2>
     {message && <p role="status" className="notice warning">{message}</p>}
     <p>Private review only. This local simulator cannot send anything. Approval does not authorise contact.</p>
+    {row?.status === "pending" && needsEmail && <p className="notice warning" role="status">
+      No verified email route. Approving now closes this draft without a simulation. <a className="primary-link" href="#qualification">Update verification first</a> to use the test inbox.
+    </p>}
     <CurrentDraft row={row ?? { status: "blocked" }} prospectId={prospectId} />
   </section>;
 }

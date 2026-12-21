@@ -51,12 +51,12 @@ export default async function ProspectDetailPage({ params, searchParams }: Prosp
     {query.error ? <div className="notice danger" role="alert">{query.error}</div> : null}
     <div className="page-heading"><div><div className="eyebrow">Prospect record</div><h1>{prospect.display_name}</h1><p>{formatLocation(prospect)}{prospect.canonical_domain ? ` · ${prospect.canonical_domain}` : ""}</p></div><span className="status-pill">{prospectStatusLabel(prospect.status)}</span></div>
     <div className="detail-grid"><div className="detail-main"><section className="panel detail-card"><h2>Summary</h2><div className="field-grid"><div className="field"><label>Entity type</label><p>{prospect.entity_type.replace(/_/g, " ")}</p></div><div className="field"><label>Pipeline stage</label><p>{prospect.pipeline_stage}</p></div><div className="field"><label>Primary email</label><p>{prospect.primary_email || "Not recorded"}</p></div><div className="field"><label>Primary phone</label><p>{prospect.primary_phone || "Not recorded"}</p></div><div className="field"><label>Company number</label><p>{prospect.company_number || "Not recorded"}</p></div><div className="field"><label>Opportunity score</label><p>{qualification?.assessment.saved ? qualification.assessment.score?.total + "/100" : "Not ranked"}</p></div><div className="field"><label>Website state</label><p><span className={`status-pill tone-${websiteStateTone(prospect.website_state)}`}>{websiteStateLabel(prospect.website_state)}</span></p></div><div className="field"><label>Website URL</label><p>{prospect.website_url ? <a className="primary-link" href={prospect.website_url} rel="noreferrer noopener" target="_blank">{prospect.website_url}</a> : "Not recorded"}{prospect.website_verified_at ? <span className="muted"> · checked {formatDate(prospect.website_verified_at)}</span> : null}</p></div></div></section>
-    <BusinessQualification row={qualification} review={query.review} />
-    <ResearchDraft row={research} prospectId={prospect.id} notice={query.draft} />
+    <BusinessQualification draftDecided={detail.draftDecided} emailEmpty={!prospect.primary_email?.trim()} row={qualification} review={query.review} />
+    <ResearchDraft needsEmail={!qualification?.record.has_email || !["email", "both"].includes(qualification.record.review?.contact_route ?? "")} row={research} prospectId={prospect.id} notice={query.draft} />
     {mailEnabled() && <section className="panel detail-card">
       <h2>Fictional mailbox</h2>
       <Link className="primary-link" href="/mail-sandbox">Open test inbox</Link>
-      {research?.status === "approved_internal" && prospect.primary_email?.trim().toLowerCase().endsWith(".invalid") &&
+      {research?.status === "approved_internal" && ["email", "both"].includes(qualification?.record.review?.contact_route ?? "") && prospect.primary_email?.trim().toLowerCase().endsWith(".invalid") &&
         <form action={simulate}>
           <input type="hidden" name="kind" value="first" />
           <input type="hidden" name="prospectId" value={prospect.id} />

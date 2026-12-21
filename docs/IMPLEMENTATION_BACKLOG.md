@@ -60,6 +60,7 @@ Sprint 1 implementation pending independent acceptance. Requires server-verified
 ## RL-014 Campaign builder UI
 ## RL-015 Source-reference model
 ## RL-016 Field provenance
+- Migration 022 links a missing business email to owner verification on the prospect detail page (RL-012). It checks duplicate and suppressed identities (RL-017, RL-020) before accepting the evidence. Existing addresses and final draft decisions cannot be replaced here.
 ## RL-017 Deduplication service
 ## RL-018 Entity-merge review queue
 ## RL-019 Suppression store

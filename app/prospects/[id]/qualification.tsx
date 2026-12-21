@@ -33,7 +33,7 @@ function Choice({ name, label, options, initial }: {
   </label>;
 }
 
-function Verification({ record }: { record: Snapshot }) {
+function Verification({ record, addEmail }: { record: Snapshot; addEmail: boolean }) {
   return <form action={saveVerificationAction}>
     <Scope record={record} />
     <p>Record what you checked. A registry entry alone cannot confirm trading. Use an internal source reference without contact details.</p>
@@ -47,6 +47,9 @@ function Verification({ record }: { record: Snapshot }) {
       <Choice name="clientStatus" label="Client status" options={{ unknown: "Unknown", prospect: "Prospect", active_client: "Active client" }} />
       <Choice name="serviceFit" label="Service fit" options={{ unknown: "Unknown", website: "Website", local_seo: "Local SEO", none: "No fit" }} />
       <Choice name="territoryFit" label="Target territory" options={{ unknown: "Unknown", inside: "Inside", outside: "Outside" }} />
+      {addEmail && <label>Verified business email (optional)
+        <input name="primaryEmail" type="email" autoComplete="off" maxLength={254} aria-describedby="email-hint" />
+      </label>}
       <Choice name="contactRoute" label="Verified business contact" options={{
         unknown: "Unknown", none: "None confirmed", phone: "Phone", email: "Email", both: "Phone and email",
       }} />
@@ -73,7 +76,7 @@ function ScoreBreakdown({ score }: { score: Opportunity }) {
   </div>;
 }
 
-export function BusinessQualification({ row, review }: { row: AssessedProspect | null; review?: string }) {
+export function BusinessQualification({ row, review, draftDecided, emailEmpty }: { draftDecided: boolean; emailEmpty: boolean; row: AssessedProspect | null; review?: string }) {
   if (!row) return <section id="qualification" className="panel detail-card">
     <h2>Business qualification</h2>
     <p role="alert">Qualification and suppression checks are unavailable. Ranking is paused for this record.</p>
@@ -82,6 +85,7 @@ export function BusinessQualification({ row, review }: { row: AssessedProspect |
   const q = record.review;
   const suppressed = assessment.reason === "suppressed";
   const editable = !suppressed && record.status !== "archived" && record.pipeline_stage !== "won";
+  const addEmail = editable && emailEmpty && !draftDecided && !record.duplicate;
   const matches = (review !== "scored" || assessment.saved) && (review !== "suppressed" || suppressed) && (review !== "verified" || q);
   const message = matches && typeof review === "string" && Object.hasOwn(MESSAGES, review) ? MESSAGES[review as ReviewMessage] : null;
   const ok = review && ["verified", "suppressed", "scored", "unchanged"].includes(review);
@@ -101,7 +105,12 @@ export function BusinessQualification({ row, review }: { row: AssessedProspect |
       <Scope record={record} />
       <button type="submit" className="button primary">Calculate opportunity score</button>
     </form>}
-    {editable && (q ? <details><summary>Update verification</summary><Verification record={record} /></details> : <Verification record={record} />)}
+    {addEmail && <p id="email-hint">No email recorded. To use the test inbox, add a fictional business address ending in .invalid before deciding on a draft.
+      Choose Email or Phone and email, then record the owner check with its date and source reference.
+      Saving an address means you must score the prospect again and generate a fresh draft.</p>}
+    {emailEmpty && draftDecided && !suppressed && <p>No email recorded. The draft decision is final. Email entry and simulation are closed.</p>}
+    {editable && (q ? <details><summary>Update verification{addEmail ? " or add email" : ""}</summary>
+      <Verification record={record} addEmail={addEmail} /></details> : <Verification record={record} addEmail={addEmail} />)}
     {!suppressed && <form className="review-suppress" action={suppressProspectAction}>
       <Scope record={record} />
       <h3>Suppression</h3>

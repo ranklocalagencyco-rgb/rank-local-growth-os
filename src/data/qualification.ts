@@ -71,6 +71,10 @@ const inputSchema = z.object({
   companyNumber: z.string().trim().toUpperCase().refine((value) => !value || COMPANY_NUMBER.test(value)),
 });
 
+const businessEmail = z.string().trim().toLowerCase().max(254)
+  .regex(/^[a-z0-9_+-]+([.][a-z0-9_+-]+)*@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*[.][a-z]{2,63}$/)
+  .refine((address) => address.split("@")[0].length <= 64);
+
 function field(form: FormData, name: string) {
   const values = form.getAll(name);
   return values.length === 1 && typeof values[0] === "string" ? values[0] : null;
@@ -79,6 +83,9 @@ function field(form: FormData, name: string) {
 export type ReviewOperation = "verify" | "score" | "suppress";
 export const MESSAGES = {
   verified: "Business evidence recorded. Check the qualification decision below.",
+  fictional: "Use a fictional address ending in .invalid for the test inbox. Nothing was saved.",
+  emailInvalid: "Check the business email, select Email or Phone and email, and provide current owner evidence.",
+  conflict: "The details match another record or a suppression. Nothing was saved. Review the business identifiers.",
   scored: "Opportunity score saved for internal review.",
   suppressed: "Suppression recorded. Matching business identifiers are excluded from ranking.",
   unchanged: "This decision was already recorded.",
@@ -102,6 +109,7 @@ export async function recordQualification(operation: ReviewOperation, form: Form
     if (record.suppressed || record.status === "suppressed") return "blocked";
 
     const now = new Date();
+    let email: string | undefined;
     let values: Record<string, unknown>;
     if (operation === "suppress") {
       const reason = field(form, "reason");
@@ -114,8 +122,18 @@ export async function recordQualification(operation: ReviewOperation, form: Form
         [key, form.has(key) ? field(form, key) : key === "companyNumber" ? "" : key === "establishedTrading" ? "unknown" : null])));
       if (!input.success || !Number.isFinite(evidenceAge(input.data.observedOn, now))) return "invalid";
       const { contactRoute, companyNumber } = input.data;
+      const raw = form.has("primaryEmail") ? field(form, "primaryEmail") : "";
+      if (raw === null) return "emailInvalid";
+      if (raw.trim()) {
+        const parsed = businessEmail.safeParse(raw);
+        if (record.has_email || record.duplicate) return "blocked";
+        if (!parsed.success || !["email", "both"].includes(contactRoute) || input.data.sourceType !== "operator"
+          || evidenceAge(input.data.observedOn, now) > getRuntimeConfig().qualificationFreshnessDays) return "emailInvalid";
+        if (getRuntimeConfig().mailFixtures === "on" && !parsed.data.endsWith(".invalid")) return "fictional";
+        email = parsed.data;
+      }
       if ((["phone", "both"].includes(contactRoute) && !record.has_phone)
-        || (["email", "both"].includes(contactRoute) && !record.has_email)
+        || (["email", "both"].includes(contactRoute) && !record.has_email && !email)
         || (companyNumber && record.company_number && record.company_number.trim().toUpperCase() !== companyNumber)) return "invalid";
       values = input.data;
     } else if (operation === "score") {
@@ -125,6 +143,17 @@ export async function recordQualification(operation: ReviewOperation, form: Form
       values = decision.score;
     } else return "blocked";
 
+    if (email) {
+      const id = deterministicUuid("email-verification", JSON.stringify([owner.workspaceId, prospectId, record.revision, email, values]));
+      const { data, error } = await owner.client.rpc("record_email_verification", {
+        p_workspace_id: owner.workspaceId, p_prospect_id: prospectId, p_owner_id: owner.userId, p_revision: record.revision,
+        p_email: email, p_entry_id: id, p_values: values, p_freshness_days: getRuntimeConfig().qualificationFreshnessDays,
+      });
+      if (error || !data) return "unavailable";
+      if (data === "saved") return "verified";
+      if (data === "conflict" || data === "stale" || data === "invalid") return data;
+      return "blocked";
+    }
     const entryId = deterministicUuid("qualification", JSON.stringify([owner.workspaceId, prospectId, operation, record.revision, values]));
     const result = await owner.client.rpc("record_qualification", {
       p_workspace_id: owner.workspaceId, p_prospect_id: prospectId, p_owner_id: owner.userId, p_revision: record.revision,

@@ -129,3 +129,65 @@ describe("review decisions", () => {
     expect(mock.rpc).toHaveBeenLastCalledWith("record_qualification", expect.objectContaining({ p_values: { reason: "do_not_contact" } }));
   });
 });
+
+describe("adding a verified business email", () => {
+  const blank = { ...row, has_email: false, review: null };
+  const entry = { ...proof, contactRoute: "both", primaryEmail: " Office+UK@Example.Invalid " };
+
+  it("binds the address to dated owner evidence and a repeatable scoped request", async () => {
+    mock.rpc.mockImplementation(async (name) => name === "qualification_snapshot" ? page(blank) : { data: "saved" });
+    for (const primaryEmail of [entry.primaryEmail, "office+uk@example.invalid"]) {
+      expect(await recordQualification("verify", form({ ...entry, primaryEmail, workspaceId: uuid(17), userId: uuid(18) }))).toBe("verified");
+    }
+    expect(mock.rpc.mock.calls[1]).toEqual(mock.rpc.mock.calls[3]);
+    expect(mock.rpc.mock.calls[1]).toEqual(["record_email_verification", expect.objectContaining({
+      p_workspace_id: owner.workspaceId, p_owner_id: owner.userId, p_prospect_id: row.id, p_revision: row.revision,
+      p_email: "office+uk@example.invalid", p_freshness_days: 90,
+      p_values: { ...proof, sourceReference: "REF-100", contactRoute: "both", companyNumber: "", establishedTrading: "unknown" },
+    })]);
+  });
+
+  it("prevents a real address from occupying the only email slot in the mail sandbox", async () => {
+    vi.stubEnv("MAIL_FIXTURES", "on");
+    mock.rpc.mockResolvedValueOnce(page(blank));
+    expect(await recordQualification("verify", form({ ...entry, primaryEmail: "test@example.com" }))).toBe("fictional");
+    expect(mock.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires unambiguous input, a supported route and a current owner source", async () => {
+    mock.rpc.mockResolvedValue(page(blank));
+    for (const primaryEmail of ["a..b@example.invalid", "a@example", "@domain.invalid", "a@-x.invalid", "a@b.invalid\r\nBcc:x",
+      "a".repeat(65) + "@example.invalid", "a@" + "b".repeat(64) + ".invalid"]) {
+      expect(await recordQualification("verify", form({ ...entry, primaryEmail }))).toBe("emailInvalid");
+    }
+    for (const change of [{ sourceType: "companies_house" }, { observedOn: "2025-12-01" }, { contactRoute: "phone" }]) {
+      expect(await recordQualification("verify", form({ ...entry, ...change }))).toBe("emailInvalid");
+    }
+    const ambiguous = form(entry);
+    ambiguous.append("primaryEmail", "");
+    expect(await recordQualification("verify", ambiguous)).toBe("emailInvalid");
+    expect(await recordQualification("verify", form({ ...entry, primaryEmail: "" }))).toBe("invalid");
+    expect(mock.rpc.mock.calls.every(([name]) => name === "qualification_snapshot")).toBe(true);
+  });
+
+  it("does not write an existing, duplicate, excluded, foreign or stale record", async () => {
+    for (const record of [row, { ...blank, duplicate: true }, { ...blank, suppressed: true }, { ...blank, status: "archived" },
+      { ...blank, pipeline_stage: "won" }]) {
+      mock.rpc.mockResolvedValueOnce(page(record));
+      expect(await recordQualification("verify", form(entry))).toBe("blocked");
+    }
+    mock.rpc.mockResolvedValueOnce(page({ ...blank, workspace_id: uuid(4) })).mockResolvedValueOnce(page(blank));
+    expect(await recordQualification("verify", form(entry))).toBe("unavailable");
+    expect(await recordQualification("verify", form({ ...entry, revision: "old" }))).toBe("stale");
+    expect(mock.rpc.mock.calls.every(([name]) => name === "qualification_snapshot")).toBe(true);
+  });
+
+  it("returns only known outcomes without disclosing addresses or backend errors", async () => {
+    for (const [data, result] of [["conflict", "conflict"], ["stale", "stale"], ["closed", "blocked"], ["unexpected", "blocked"]]) {
+      mock.rpc.mockResolvedValueOnce(page(blank)).mockResolvedValueOnce({ data });
+      expect(await recordQualification("verify", form(entry))).toBe(result);
+    }
+    mock.rpc.mockResolvedValueOnce(page(blank)).mockResolvedValueOnce({ data: "saved", error: { message: entry.primaryEmail } });
+    expect(await recordQualification("verify", form(entry))).toBe("unavailable");
+  });
+});
